@@ -34,6 +34,13 @@ h3{margin:0 0 10px}
 .kpi div{background:var(--kpi);border-radius:8px;padding:10px}.kpi b{display:block;font-size:20px}
 #status{margin-top:8px;font-size:14px;color:#a40}
 canvas{max-height:260px}
+.zoomable{cursor:zoom-in}.hint{font-size:12px;color:var(--mut);margin-top:6px}
+.wt{font-size:11px;font-weight:700;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000;white-space:nowrap}
+#wmap{height:420px;border-radius:8px}
+#zoom{display:none;position:fixed;inset:0;background:#000c;z-index:9999;align-items:center;justify-content:center;padding:12px}
+#zoom.on{display:flex}
+#zoom .zbox{background:var(--card);border-radius:10px;padding:12px;width:100%;max-width:1400px;height:85vh;position:relative;box-sizing:border-box}
+#zclose{position:absolute;top:8px;right:8px;padding:6px 12px;font-size:14px;z-index:2}
 </style></head><body>
 <header><span><svg width="36" height="36" viewBox="0 0 36 36"><circle cx="18" cy="18" r="16" fill="#001e50" stroke="#4da3ff" stroke-width="2"/><text x="18" y="22" text-anchor="middle" font-size="11" font-weight="700" fill="#fff" font-family="Arial,sans-serif">ID.4</text></svg>ID.4 Pro – Routen- und Akku-Prognose</span><select id="theme"><option value="dark">Dunkel</option><option value="light">Hell</option><option value="auto">Automatisch</option></select></header>
 <main>
@@ -66,11 +73,12 @@ canvas{max-height:260px}
 <div class="kpi" id="kpi"></div><div id="note" style="margin-top:10px;font-size:14px"></div></div>
 <div class="card"><div id="map"></div></div>
 <div class="card" id="chcard" style="display:none"><h3>Ladestationen-Vorschläge (Schnelllader, OpenStreetMap)</h3><div id="chlist"></div></div>
-<div class="card"><canvas id="cSoc"></canvas></div>
-<div class="card"><canvas id="cVer"></canvas></div>
-<div class="card"><canvas id="cWet"></canvas></div>
+<div class="card zoomable" id="zSoc"><canvas id="cSoc"></canvas><div class="hint">Antippen zum Vergrößern</div></div>
+<div class="card zoomable" id="zVer"><canvas id="cVer"></canvas><div class="hint">Antippen zum Vergrößern</div></div>
+<div class="card"><h3>Wetter entlang der Route</h3><div id="wmap"></div><div class="hint">Pfeile zeigen, wohin der Wind weht. Farbe: Windstärke (blau schwach bis rot ab 50 km/h). Beschriftung: Temperatur °C · Wind km/h. Blauer Kreis: Regen. Pfeil antippen für Details.</div></div>
 <div class="card" style="font-size:13px;color:var(--mut)">Näherungsmodell (Physik: Luftwiderstand, Rollwiderstand, Steigung, Rekuperation, Nebenverbraucher). Wetter: Open-Meteo, Routing: OSRM, Geocoding: Nominatim, Ladestationen: OpenStreetMap/Overpass, Karten: OpenStreetMap. Alles kostenfrei, kein Konto nötig. Staus, Tempolimits und Akku-Vorkonditionierung sind nicht berücksichtigt.</div>
 </main>
+<div id="zoom"><div class="zbox"><button id="zclose">Schließen ✕</button><div style="position:relative;height:100%"><canvas id="cZoom"></canvas></div></div></div>
 <script>
 const VERB=[
  {id:'hvac',n:'Heizung/Klima (automatisch nach Außentemperatur)',on:true,kw:null},
@@ -102,6 +110,9 @@ z.value=new Date(d0-d0.getTimezoneOffset()*6e4).toISOString().slice(0,16);
 const map=L.map('map').setView([51,10],6);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map);
 let layer=L.layerGroup().addTo(map),charts={};
+const wmap=L.map('wmap').setView([51,10],6);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(wmap);
+const wlayer=L.layerGroup().addTo(wmap);
 document.querySelectorAll('input[type=range]').forEach(r=>{const o=document.getElementById('o_'+r.id);const f=()=>o.textContent=r.value;r.oninput=f;f();});
 const st=t=>document.getElementById('status').textContent=t;
 const themeSel=document.getElementById('theme');
@@ -159,6 +170,14 @@ async function chargers(lat,lon,rad){
   return {lat:e.lat,lon:e.lon,name:t.name||t.operator||t.brand||'Ladestation',kw:kw,d:hav([lat,lon],[e.lat,e.lon])};})
   .sort((a,b)=>((b.kw>=100)-(a.kw>=100))||(a.d-b.d)).slice(0,6);
 }
+let zc=null;const mkers={};
+function openZoom(mk){document.getElementById('zoom').classList.add('on');if(zc)zc.destroy();const cfg=mk();cfg.options.maintainAspectRatio=false;zc=new Chart('cZoom',cfg);}
+function closeZoom(){document.getElementById('zoom').classList.remove('on');if(zc){zc.destroy();zc=null;}}
+document.getElementById('zoom').onclick=e=>{if(e.target.id==='zoom')closeZoom();};
+document.getElementById('zclose').onclick=closeZoom;
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeZoom();});
+document.getElementById('zSoc').onclick=()=>{if(mkers.soc)openZoom(mkers.soc);};
+document.getElementById('zVer').onclick=()=>{if(mkers.ver)openZoom(mkers.ver);};
 window.pick=(lat,lon)=>{document.getElementById('stop').value=lat.toFixed(5)+','+lon.toFixed(5);run();};
 async function run(){
  const b=document.getElementById('go');b.disabled=true;
@@ -214,7 +233,7 @@ async function run(){
    const hours=dist/v/3600;
    eBat+=(aux+hvac)*hours;
    E+=eBat;soc-=eBat/cap*100;time+=dist/v;
-   rows.push({C:E,idx:i+1,d:B.d/1000,soc:soc,ele:B.ele,T:w.T,P:w.P,hw:hw*3.6,cons:eBat/(dist/1000)*100,ts:time,lat:B.lat,lon:B.lon});
+   rows.push({C:E,idx:i+1,d:B.d/1000,soc:soc,ele:B.ele,T:w.T,P:w.P,hw:hw*3.6,W:w.W,D:w.D,cons:eBat/(dist/1000)*100,ts:time,lat:B.lat,lon:B.lon});
   }
   const arrT=val('arr'),dstT=val('dst'),chgMax=val('chg'),pw=val('pw')||100,N=rows.length;
   let j=-1,mode='none';
@@ -266,19 +285,28 @@ async function run(){
   document.getElementById('note').innerHTML=msg.join('<br>');
   const L_=rows.map(r=>r.d.toFixed(0));
   Object.values(charts).forEach(c=>c.destroy());
-  charts.soc=new Chart('cSoc',{type:'line',data:{labels:fin.map(r=>r.d.toFixed(0)),datasets:[
+  const mkSoc=()=>({type:'line',data:{labels:fin.map(r=>r.d.toFixed(0)),datasets:[
    {label:'Ladestand (%)',data:fin.map(r=>r.soc),borderColor:'#4da3ff',backgroundColor:'#4da3ff33',fill:true,pointRadius:0},
    {label:'Mindest-Ladestand',data:fin.map(()=>minsoc),borderColor:'red',borderDash:[6,4],pointRadius:0}]},
-   options:{plugins:{title:{display:true,text:'Ladestand über die Strecke (km)'}},scales:{y:{min:0,max:100}}}});
-  charts.ver=new Chart('cVer',{data:{labels:L_,datasets:[
+   options:{plugins:{title:{display:true,text:'Ladestand \u00fcber die Strecke (km)'}},scales:{y:{min:0,max:100}}}});
+  const mkVer=()=>({data:{labels:L_,datasets:[
    {type:'bar',label:'Verbrauch (kWh/100 km)',data:rows.map(r=>r.cons),backgroundColor:rows.map(r=>r.cons?colorFor(r.cons):'#ccc'),yAxisID:'y'},
-   {type:'line',label:'Höhe (m)',data:rows.map(r=>r.ele),borderColor:'#888',backgroundColor:'#8883',fill:true,pointRadius:0,yAxisID:'y1'}]},
-   options:{plugins:{title:{display:true,text:'Verbrauch und Höhenprofil'}},scales:{y:{position:'left'},y1:{position:'right',grid:{drawOnChartArea:false}}}}});
-  charts.wet=new Chart('cWet',{data:{labels:L_,datasets:[
-   {type:'line',label:'Temperatur (°C)',data:rows.map(r=>r.T),borderColor:'#d60',pointRadius:0,yAxisID:'y'},
-   {type:'line',label:'Gegenwind (+) / Rückenwind (−) km/h',data:rows.map(r=>r.hw),borderColor:'#07a',pointRadius:0,yAxisID:'y'},
-   {type:'bar',label:'Regen (mm/h)',data:rows.map(r=>r.P),backgroundColor:'#49f8',yAxisID:'y1'}]},
-   options:{plugins:{title:{display:true,text:'Wetter entlang der Route (zur Ankunftszeit)'}},scales:{y:{position:'left'},y1:{position:'right',grid:{drawOnChartArea:false}}}}});
+   {type:'line',label:'H\u00f6he (m)',data:rows.map(r=>r.ele),borderColor:'#888',backgroundColor:'#8883',fill:true,pointRadius:0,yAxisID:'y1'}]},
+   options:{plugins:{title:{display:true,text:'Verbrauch und H\u00f6henprofil'}},scales:{y:{position:'left'},y1:{position:'right',grid:{drawOnChartArea:false}}}}});
+  charts.soc=new Chart('cSoc',mkSoc());charts.ver=new Chart('cVer',mkVer());mkers.soc=mkSoc;mkers.ver=mkVer;
+  wlayer.clearLayers();
+  L.polyline(coords,{color:'#888',weight:3,opacity:.8}).addTo(wlayer);
+  if(W){
+   const stp=Math.max(1,Math.round((N-1)/14));
+   const dirs=['N','NO','O','SO','S','SW','W','NW'];
+   for(let i=stp;i<N;i+=stp){const r=rows[i];const deg=(r.D+180)%360;const col=`hsl(${200-Math.min(1,r.W/50)*200},85%,55%)`;
+    if(r.P>0.2)L.circleMarker([r.lat,r.lon],{radius:16,color:'#39f',fillColor:'#39f',fillOpacity:.35,weight:1}).addTo(wlayer);
+    const html=`<div style="text-align:center"><svg width="30" height="30" viewBox="-15 -15 30 30" style="transform:rotate(${deg}deg)"><path d="M0,-12 L7,4 L2,2 L2,12 L-2,12 L-2,2 L-7,4 Z" fill="${col}" stroke="#000" stroke-width="1"/></svg><div class="wt">${r.T.toFixed(0)}\u00b0 \u00b7 ${r.W.toFixed(0)}</div></div>`;
+    L.marker([r.lat,r.lon],{icon:L.divIcon({className:'',html:html,iconSize:[60,50],iconAnchor:[30,15]})}).addTo(wlayer)
+     .bindPopup(`km ${r.d.toFixed(0)}<br>${r.T.toFixed(1)} \u00b0C<br>Wind ${r.W.toFixed(0)} km/h aus ${dirs[Math.round(r.D/45)%8]}<br>${r.hw>=0?'Gegenwind':'R\u00fcckenwind'} ${Math.abs(r.hw).toFixed(0)} km/h<br>Regen ${r.P.toFixed(1)} mm/h`);}
+  }
+  wmap.fitBounds(L.polyline(coords).getBounds());
+  setTimeout(()=>wmap.invalidateSize(),200);
   st(W?'Fertig.':'Fertig (Wetterdaten nicht verfügbar, Rechnung mit 15 °C ohne Wind).');
  }catch(e){st('Fehler: '+e.message);}
  b.disabled=false;
