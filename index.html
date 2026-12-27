@@ -41,6 +41,8 @@ canvas{max-height:260px}
 #zoom.on{display:flex}
 #zoom .zbox{background:var(--card);border-radius:10px;padding:12px;width:100%;max-width:1400px;height:85vh;position:relative;box-sizing:border-box}
 #zclose{position:absolute;top:8px;right:8px;padding:6px 12px;font-size:14px;z-index:2}
+.chk{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--fg);margin:4px 0}.chk input{width:auto}
+details summary{cursor:pointer;font-size:14px;padding:4px 0}
 </style></head><body>
 <header><span><svg width="36" height="36" viewBox="0 0 36 36"><circle cx="18" cy="18" r="16" fill="#001e50" stroke="#4da3ff" stroke-width="2"/><text x="18" y="22" text-anchor="middle" font-size="11" font-weight="700" fill="#fff" font-family="Arial,sans-serif">ID.4</text></svg>ID.4 Pro – Routen- und Akku-Prognose</span><select id="theme"><option value="dark">Dunkel</option><option value="light">Hell</option><option value="auto">Automatisch</option></select></header>
 <main>
@@ -53,7 +55,7 @@ canvas{max-height:260px}
 <div><label>Eigener Verbrauch (kWh/100 km) bei dieser Geschwindigkeit; leer = automatisch</label><input type="number" id="own" step="0.1" min="8" max="40" placeholder="z. B. 19.5"></div>
 <div><label>Start-Ladestand: <b id="o_soc"></b> %</label><input type="range" id="soc" min="5" max="100" value="90"></div>
 <div><label>Ladestopp-Adressen (optional, mehrere mit ; trennen; leer = automatisch)</label><input type="text" id="stop" placeholder="Adresse oder lat,lon"></div>
-<div><label>Akzeptierte Ladeanbieter (Fleetcor), Komma-getrennt; leer = alle Schnelllader</label><input type="text" id="prov" value="Tesla, IONITY, Fastned, EnBW, innogy, E.ON, Allego"></div>
+<div style="grid-column:1/-1"><details><summary>Akzeptierte Ladeanbieter (Fleetcor) <span id="provsum"></span></summary><div id="provlist"></div><label>Weitere Anbieter (Komma-getrennt)</label><input type="text" id="prov" value=""><div class="hint">Nichts angewählt = alle Schnelllader.</div></details></div>
 <div><label>Ankunft an Ladestopps (Wunsch): <b id="o_arr"></b> %</label><input type="range" id="arr" min="3" max="60" value="15"></div>
 <div><label>Laden bis (max.): <b id="o_chg"></b> %</label><input type="range" id="chg" min="30" max="100" value="80"></div>
 <div><label>Ankunft am Ziel (Wunsch): <b id="o_dst"></b> %</label><input type="range" id="dst" min="3" max="60" value="15"></div>
@@ -123,7 +125,16 @@ function showMe(pos){const ll=[pos.coords.latitude,pos.coords.longitude];me.pos=
  [map,wmap].forEach((mp,k)=>{if(!me['m'+k]){me['m'+k]=L.circleMarker(ll,{radius:8,color:'#fff',weight:3,fillColor:'#1a73e8',fillOpacity:1}).addTo(mp).bindTooltip('Dein Standort');me['a'+k]=L.circle(ll,{radius:pos.coords.accuracy,color:'#1a73e8',weight:1,fillOpacity:.1}).addTo(mp);}
  else{me['m'+k].setLatLng(ll);me['a'+k].setLatLng(ll);me['a'+k].setRadius(pos.coords.accuracy);}});}
 if(navigator.geolocation)navigator.geolocation.watchPosition(showMe,()=>{},{enableHighAccuracy:true,maximumAge:10000,timeout:20000});
-const provEl=document.getElementById('prov');provEl.value=localStorage.getItem('prov')||provEl.value;provEl.onchange=()=>localStorage.setItem('prov',provEl.value);
+const PROV=[{id:'tesla',n:'Tesla Supercharger',re:'Tesla',on:true},{id:'ionity',n:'IONITY',re:'IONITY',on:true},{id:'fastned',n:'Fastned',re:'Fastned',on:true},{id:'enbw',n:'EnBW',re:'EnBW',on:true},{id:'innogy',n:'innogy / E.ON',re:'innogy,E.ON',on:true},{id:'allego',n:'Allego',re:'Allego',on:true},
+ {id:'aral',n:'Aral pulse (von Fleetcor nicht genannt)',re:'Aral',on:false},{id:'shell',n:'Shell Recharge (von Fleetcor nicht genannt)',re:'Shell',on:false},{id:'bp',n:'bp pulse (von Fleetcor nicht genannt)',re:'bp pulse',on:false},{id:'electra',n:'Electra (von Fleetcor nicht genannt)',re:'Electra',on:false},{id:'ewe',n:'EWE Go (von Fleetcor nicht genannt)',re:'EWE Go',on:false}];
+const provEl=document.getElementById('prov');
+try{const sv=JSON.parse(localStorage.getItem('provSel'));if(Array.isArray(sv))PROV.forEach(p=>p.on=sv.includes(p.id));}catch(e){}
+provEl.value=localStorage.getItem('provExtra')||'';
+document.getElementById('provlist').innerHTML=PROV.map(p=>`<label class="chk"><input type="checkbox" data-p="${p.id}" ${p.on?'checked':''}> ${p.n}</label>`).join('');
+function provSave(){PROV.forEach(p=>{p.on=document.querySelector('[data-p="'+p.id+'"]').checked;});localStorage.setItem('provSel',JSON.stringify(PROV.filter(p=>p.on).map(p=>p.id)));localStorage.setItem('provExtra',provEl.value);
+ const cnt=PROV.filter(p=>p.on).length+provEl.value.split(',').filter(t=>t.trim()).length;document.getElementById('provsum').textContent=cnt?'('+cnt+' aktiv)':'(alle Schnelllader)';}
+function provText(){return PROV.filter(p=>p.on).map(p=>p.re).concat(provEl.value.split(',')).join(',');}
+document.getElementById('provlist').onchange=provSave;provEl.onchange=provSave;provSave();
 const st=t=>document.getElementById('status').textContent=t;
 const themeSel=document.getElementById('theme');
 function applyTheme(){const m=themeSel.value;const dark=m==='dark'||(m==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches);
@@ -226,7 +237,7 @@ async function run(){
   let W=null;try{W=await weather(pts);}catch(e){W=null;}
 
   let stations=[],stFail=false;
-  try{st('Suche Ladestationen entlang der Route \u2026');stations=await stationsAlong(pts,provEl.value);}catch(e){stFail=true;}
+  try{st('Suche Ladestationen entlang der Route \u2026');stations=await stationsAlong(pts,provText());}catch(e){stFail=true;}
   const candMap=new Map();
   for(const s2 of stations){let bd=1e18,bi=-1;for(let i=1;i<pts.length-1;i++){const dd=hav([pts[i].lat,pts[i].lon],[s2.lat,s2.lon]);if(dd<bd){bd=dd;bi=i;}}
    if(bi>0&&bd<=6000){s2.off=bd;s2.idx=bi;if(!candMap.has(bi))candMap.set(bi,[]);candMap.get(bi).push(s2);}}
