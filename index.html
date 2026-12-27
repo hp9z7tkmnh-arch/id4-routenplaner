@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ID.4 Pro Routen- und Akku-Prognose</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<style>
+body{font-family:system-ui,Arial,sans-serif;margin:0;background:#f3f5f7;color:#1b2430}
+header{background:#001e50;color:#fff;padding:12px 16px;font-size:18px}
+main{max-width:1100px;margin:auto;padding:12px}
+.card{background:#fff;border-radius:10px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px #0002}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+label{font-size:13px;display:block;margin-bottom:3px;color:#456}
+input[type=text],input[type=number],input[type=datetime-local]{width:100%;box-sizing:border-box;padding:7px;border:1px solid #bcc;border-radius:6px;font-size:15px}
+button{background:#001e50;color:#fff;border:0;border-radius:8px;padding:11px 20px;font-size:16px;cursor:pointer}
+button:disabled{opacity:.5}
+h3{margin:0 0 10px}
+.row{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #eef}
+.row .n{flex:1}.row input[type=number]{width:80px}
+#map{height:380px;border-radius:8px}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.kpi div{background:#eef3fb;border-radius:8px;padding:10px}.kpi b{display:block;font-size:20px}
+#status{margin-top:8px;font-size:14px;color:#a40}
+canvas{max-height:260px}
+</style></head><body>
+<header>ID.4 Pro – Routen- und Akku-Prognose</header>
+<main>
+<div class="card"><h3>Route &amp; Fahrt</h3>
+<div class="grid">
+<div><label>Start (Ort oder lat,lon)</label><input type="text" id="start" value="Leipzig"></div>
+<div><label>Ziel</label><input type="text" id="ziel" value="München"></div>
+<div><label>Abfahrt</label><input type="datetime-local" id="zeit"></div>
+<div><label>Geschwindigkeit (km/h) – eigene Eingabe</label><input type="number" id="speed" value="120" min="30" max="180" step="1"></div>
+<div><label>Eigener Verbrauch (kWh/100 km) bei dieser Geschwindigkeit; leer = automatisch</label><input type="number" id="own" step="0.1" min="8" max="40" placeholder="z. B. 19.5"></div>
+<div><label>Start-Ladestand (%)</label><input type="number" id="soc" value="90" min="1" max="100"></div>
+<div><label>Nutzbare Batterie (kWh)</label><input type="number" id="cap" value="77" step="0.5"></div>
+<div><label>Zusatzgewicht Beladung (kg)</label><input type="number" id="load" value="100"></div>
+<div><label>Mindest-Ladestand (%)</label><input type="number" id="minsoc" value="10"></div>
+</div></div>
+
+<div class="card"><h3>Verbraucher ein/aus</h3>
+<div id="verb"></div>
+<h3 style="margin-top:14px">Umwelteinflüsse im Modell</h3>
+<div id="env"></div>
+<div style="margin-top:12px"><button id="go">Berechnen</button><div id="status"></div></div>
+</div>
+
+<div class="card" id="res" style="display:none">
+<div class="kpi" id="kpi"></div></div>
+<div class="card"><div id="map"></div></div>
+<div class="card"><canvas id="cSoc"></canvas></div>
+<div class="card"><canvas id="cVer"></canvas></div>
+<div class="card"><canvas id="cWet"></canvas></div>
+<div class="card" style="font-size:13px;color:#567">Näherungsmodell (Physik: Luftwiderstand, Rollwiderstand, Steigung, Rekuperation, Nebenverbraucher). Wetter: Open-Meteo, Routing: OSRM, Geocoding: Nominatim, Karten: OpenStreetMap. Alles kostenfrei, kein Konto nötig. Ladestopps und Akku-Vorkonditionierung sind nicht berücksichtigt.</div>
+</main>
+<script>
+const VERB=[
+ {id:'hvac',n:'Heizung/Klima (automatisch nach Außentemperatur)',on:true,kw:null},
+ {id:'seat',n:'Sitzheizung',on:false,kw:0.15},
+ {id:'wheel',n:'Lenkradheizung',on:false,kw:0.05},
+ {id:'rear',n:'Heckscheibenheizung',on:false,kw:0.25},
+ {id:'light',n:'Licht',on:true,kw:0.12},
+ {id:'wiper',n:'Scheibenwischer',on:false,kw:0.06},
+ {id:'info',n:'Infotainment/Navi/Radio',on:true,kw:0.15},
+ {id:'phone',n:'Handy laden / Zubehör',on:false,kw:0.02},
+ {id:'base',n:'Grundlast Fahrzeug (Steuergeräte, Pumpen)',on:true,kw:0.35}
+];
+const ENV=[
+ {id:'wind',n:'Wind (Gegen-/Rückenwind)',on:true},
+ {id:'rain',n:'Regen/Nässe (mehr Rollwiderstand)',on:true},
+ {id:'temp',n:'Temperatur (Luftdichte, Batterie bei Kälte)',on:true},
+ {id:'elev',n:'Höhenprofil (Steigung/Rekuperation)',on:true}
+];
+function build(list,el,withKw){
+ document.getElementById(el).innerHTML=list.map(v=>`<div class="row"><input type="checkbox" id="c_${v.id}" ${v.on?'checked':''}><span class="n">${v.n}</span>${withKw&&v.kw!==null?`<input type="number" step="0.01" id="k_${v.id}" value="${v.kw}"> kW`:''}</div>`).join('');
+}
+build(VERB,'verb',true);build(ENV,'env',false);
+const chk=id=>document.getElementById('c_'+id).checked;
+const val=id=>parseFloat(document.getElementById(id).value);
+const z=document.getElementById('zeit');
+const d0=new Date(Date.now()+3600e3);d0.setMinutes(0);
+z.value=new Date(d0-d0.getTimezoneOffset()*6e4).toISOString().slice(0,16);
+
+const map=L.map('map').setView([51,10],6);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map);
+let layer=L.layerGroup().addTo(map),charts={};
+const st=t=>document.getElementById('status').textContent=t;
+
+async function geocode(q){
+ const m=q.match(/^\s*(-?\d+(\.\d+)?)\s*,\s*(-?\d+(\.\d+)?)\s*$/);
+ if(m)return [parseFloat(m[1]),parseFloat(m[3])];
+ const r=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q='+encodeURIComponent(q));
+ const j=await r.json();if(!j.length)throw new Error('Ort nicht gefunden: '+q);
+ return [parseFloat(j[0].lat),parseFloat(j[0].lon)];
+}
+const R=6371000,rad=x=>x*Math.PI/180;
+function hav(a,b){const dφ=rad(b[0]-a[0]),dλ=rad(b[1]-a[1]);const h=Math.sin(dφ/2)**2+Math.cos(rad(a[0]))*Math.cos(rad(b[0]))*Math.sin(dλ/2)**2;return 2*R*Math.asin(Math.sqrt(h));}
+function bearing(a,b){const y=Math.sin(rad(b[1]-a[1]))*Math.cos(rad(b[0]));const x=Math.cos(rad(a[0]))*Math.sin(rad(b[0]))-Math.sin(rad(a[0]))*Math.cos(rad(b[0]))*Math.cos(rad(b[1]-a[1]));return (Math.atan2(y,x)*180/Math.PI+360)%360;}
+
+function sample(coords,n){
+ const cum=[0];for(let i=1;i<coords.length;i++)cum.push(cum[i-1]+hav(coords[i-1],coords[i]));
+ const tot=cum[cum.length-1],out=[];let j=0;
+ for(let k=0;k<n;k++){const t=tot*k/(n-1);while(j<cum.length-2&&cum[j+1]<t)j++;
+  const f=(t-cum[j])/Math.max(1,cum[j+1]-cum[j]);
+  out.push({lat:coords[j][0]+(coords[j+1][0]-coords[j][0])*f,lon:coords[j][1]+(coords[j+1][1]-coords[j][1])*f,d:t});}
+ return out;
+}
+async function elevations(p){
+ const out=[];
+ for(let i=0;i<p.length;i+=100){const s=p.slice(i,i+100);
+  const r=await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${s.map(x=>x.lat.toFixed(4)).join(',')}&longitude=${s.map(x=>x.lon.toFixed(4)).join(',')}`);
+  const j=await r.json();out.push(...j.elevation);}
+ return out;
+}
+async function weather(p){
+ const res=[];
+ for(let i=0;i<p.length;i+=25){const s=p.slice(i,i+25);
+  const u=`https://api.open-meteo.com/v1/forecast?latitude=${s.map(x=>x.lat.toFixed(3)).join(',')}&longitude=${s.map(x=>x.lon.toFixed(3)).join(',')}&hourly=temperature_2m,precipitation,wind_speed_10m,wind_direction_10m&timeformat=unixtime&forecast_days=16&wind_speed_unit=kmh`;
+  const r=await fetch(u);const j=await r.json();const arr=Array.isArray(j)?j:[j];res.push(...arr);}
+ return res;
+}
+function wx(w,tsec){
+ const t=w.hourly.time;let k=0,best=1e12;
+ for(let i=0;i<t.length;i++){const dd=Math.abs(t[i]-tsec);if(dd<best){best=dd;k=i;}}
+ return {T:w.hourly.temperature_2m[k],P:w.hourly.precipitation[k],W:w.hourly.wind_speed_10m[k],D:w.hourly.wind_direction_10m[k]};
+}
+function colorFor(x){const t=Math.max(0,Math.min(1,(x-14)/(30-14)));return `hsl(${120-120*t},80%,42%)`;}
+
+async function run(){
+ const b=document.getElementById('go');b.disabled=true;
+ try{
+  st('Suche Orte …');
+  const a=await geocode(document.getElementById('start').value);
+  await new Promise(r=>setTimeout(r,1100));
+  const c=await geocode(document.getElementById('ziel').value);
+  st('Berechne Route …');
+  const rr=await fetch(`https://router.project-osrm.org/route/v1/driving/${a[1]},${a[0]};${c[1]},${c[0]}?overview=full&geometries=geojson`);
+  const rj=await rr.json();if(!rj.routes||!rj.routes.length)throw new Error('Keine Route gefunden');
+  const coords=rj.routes[0].geometry.coordinates.map(x=>[x[1],x[0]]);
+  const distKm=rj.routes[0].distance/1000;
+  const n=Math.min(100,Math.max(8,Math.ceil(distKm/5)+1));
+  const pts=sample(coords,n);
+  st('Lade Höhenprofil …');
+  let el;try{el=await elevations(pts);}catch(e){el=pts.map(()=>0);}
+  pts.forEach((p,i)=>p.ele=chk('elev')?el[i]:0);
+  st('Lade Wetter …');
+  let W=null;try{W=await weather(pts);}catch(e){W=null;}
+
+  const v=val('speed')/3.6,cap=val('cap'),minsoc=val('minsoc');
+  const mass=2150+val('load'),g=9.81,CdA=0.28*2.5;
+  const t0=new Date(z.value).getTime()/1000;
+  const own=parseFloat(document.getElementById('own').value);
+  let k=1;
+  if(own>0){const F0=0.5*1.204*CdA*v*v+0.0095*mass*g;const refMech=F0/36/0.88;const refAux=0.35/(v*3.6)*100;k=Math.max(0.2,(own-refAux)/refMech);}
+
+  let soc=val('soc'),time=t0,E=0;
+  const aux=VERB.filter(x=>x.id!=='hvac'&&chk(x.id)).reduce((s,x)=>s+(parseFloat(document.getElementById('k_'+x.id).value)||0),0);
+  const rows=[{d:0,soc:soc,ele:pts[0].ele,T:null,P:0,hw:0,cons:null,ts:t0}];
+  let lowIdx=-1,sumUp=0,sumDown=0;
+  for(let i=0;i<pts.length-1;i++){
+   const A=pts[i],B=pts[i+1],dist=B.d-A.d;
+   const w=W?wx(W[i],time):{T:15,P:0,W:0,D:0};
+   const T=chk('temp')?w.T:15;
+   const brg=bearing([A.lat,A.lon],[B.lat,B.lon]);
+   const hw=chk('wind')?(w.W/3.6)*Math.cos(rad(w.D-brg)):0;
+   const rain=chk('rain')&&w.P>0.2;
+   const rho=101325/(287*(T+273.15));
+   const vrel=v+hw;
+   const Fa=0.5*rho*CdA*vrel*Math.abs(vrel);
+   const crr=0.0095*(rain?1.15:1)*(chk('temp')&&T<5?1.1:1);
+   const dh=B.ele-A.ele,gr=Math.max(-0.12,Math.min(0.12,dh/dist));
+   if(dh>0)sumUp+=dh;else sumDown-=dh;
+   const F=Fa+crr*mass*g+mass*g*gr;
+   let eMech=F*dist/3.6e6,eBat=eMech>0?eMech/0.88:eMech*0.65;
+   let cold=1;if(chk('temp')&&T<20)cold=1+Math.min(0.12,(20-T)*0.006);
+   eBat*=cold*k;
+   const hvac=chk('hvac')?(T<18?Math.min(3.5,(18-T)*0.13):(T>24?Math.min(2.5,(T-24)*0.2):0)):0;
+   const hours=dist/v/3600;
+   eBat+=(aux+hvac)*hours;
+   E+=eBat;soc-=eBat/cap*100;time+=dist/v;
+   if(lowIdx<0&&soc<=minsoc)lowIdx=i+1;
+   rows.push({d:B.d/1000,soc:soc,ele:B.ele,T:w.T,P:w.P,hw:hw*3.6,cons:eBat/(dist/1000)*100,ts:time,lat:B.lat,lon:B.lon});
+  }
+  layer.clearLayers();
+  for(let i=1;i<pts.length;i++)L.polyline([[pts[i-1].lat,pts[i-1].lon],[pts[i].lat,pts[i].lon]],{color:colorFor(rows[i].cons),weight:6}).addTo(layer)
+   .bindTooltip(`km ${rows[i].d.toFixed(0)}: ${rows[i].cons.toFixed(1)} kWh/100 km, ${rows[i].T!==null?rows[i].T.toFixed(0)+' °C':''}, Wind ${rows[i].hw.toFixed(0)} km/h`);
+  L.marker([pts[0].lat,pts[0].lon]).addTo(layer).bindTooltip('Start');
+  L.marker([pts[pts.length-1].lat,pts[pts.length-1].lon]).addTo(layer).bindTooltip('Ziel');
+  if(lowIdx>0)L.circleMarker([pts[lowIdx].lat,pts[lowIdx].lon],{radius:9,color:'red',fillOpacity:.8}).addTo(layer).bindTooltip(`Ladestand ${minsoc}% bei km ${rows[lowIdx].d.toFixed(0)} – laden!`);
+  map.fitBounds(L.polyline(coords).getBounds());
+
+  const dur=(time-t0)/3600;
+  document.getElementById('res').style.display='block';
+  document.getElementById('kpi').innerHTML=[
+   ['Strecke',distKm.toFixed(0)+' km'],['Fahrzeit',Math.floor(dur)+' h '+Math.round((dur%1)*60)+' min'],
+   ['Ankunft',new Date(time*1000).toLocaleString('de-DE',{weekday:'short',hour:'2-digit',minute:'2-digit'})],
+   ['Ankunfts-Ladestand',soc.toFixed(0)+' %'],['Verbrauch Ø',(E/distKm*100).toFixed(1)+' kWh/100 km'],
+   ['Verbrauchsbasis',own>0?('eigener Wert '+own+' kWh/100 km'):'Modell automatisch'],['Energie gesamt',E.toFixed(1)+' kWh'],['Höhenmeter',sumUp.toFixed(0)+' ↑ / '+sumDown.toFixed(0)+' ↓'],
+   ['Ladestopp nötig',lowIdx>0?'ja, ab km '+rows[lowIdx].d.toFixed(0):'nein']
+  ].map(x=>`<div>${x[0]}<b>${x[1]}</b></div>`).join('');
+
+  const L_=rows.map(r=>r.d.toFixed(0));
+  Object.values(charts).forEach(c=>c.destroy());
+  charts.soc=new Chart('cSoc',{type:'line',data:{labels:L_,datasets:[
+   {label:'Ladestand (%)',data:rows.map(r=>r.soc),borderColor:'#001e50',backgroundColor:'#001e5022',fill:true,pointRadius:0},
+   {label:'Mindest-Ladestand',data:rows.map(()=>minsoc),borderColor:'red',borderDash:[6,4],pointRadius:0}]},
+   options:{plugins:{title:{display:true,text:'Ladestand über die Strecke (km)'}},scales:{y:{min:0,max:100}}}});
+  charts.ver=new Chart('cVer',{data:{labels:L_,datasets:[
+   {type:'bar',label:'Verbrauch (kWh/100 km)',data:rows.map(r=>r.cons),backgroundColor:rows.map(r=>r.cons?colorFor(r.cons):'#ccc'),yAxisID:'y'},
+   {type:'line',label:'Höhe (m)',data:rows.map(r=>r.ele),borderColor:'#888',backgroundColor:'#8883',fill:true,pointRadius:0,yAxisID:'y1'}]},
+   options:{plugins:{title:{display:true,text:'Verbrauch und Höhenprofil'}},scales:{y:{position:'left'},y1:{position:'right',grid:{drawOnChartArea:false}}}}});
+  charts.wet=new Chart('cWet',{data:{labels:L_,datasets:[
+   {type:'line',label:'Temperatur (°C)',data:rows.map(r=>r.T),borderColor:'#d60',pointRadius:0,yAxisID:'y'},
+   {type:'line',label:'Gegenwind (+) / Rückenwind (−) km/h',data:rows.map(r=>r.hw),borderColor:'#07a',pointRadius:0,yAxisID:'y'},
+   {type:'bar',label:'Regen (mm/h)',data:rows.map(r=>r.P),backgroundColor:'#49f8',yAxisID:'y1'}]},
+   options:{plugins:{title:{display:true,text:'Wetter entlang der Route (zur Ankunftszeit)'}},scales:{y:{position:'left'},y1:{position:'right',grid:{drawOnChartArea:false}}}}});
+  st(W?'Fertig.':'Fertig (Wetterdaten nicht verfügbar, Rechnung mit 15 °C ohne Wind).');
+ }catch(e){st('Fehler: '+e.message);}
+ b.disabled=false;
+}
+document.getElementById('go').onclick=run;
+</script></body></html>
