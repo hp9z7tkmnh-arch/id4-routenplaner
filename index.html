@@ -52,8 +52,8 @@ canvas{max-height:260px}
 <div><label>Geschwindigkeit (km/h) – eigene Eingabe</label><input type="number" id="speed" value="120" min="30" max="180" step="1"></div>
 <div><label>Eigener Verbrauch (kWh/100 km) bei dieser Geschwindigkeit; leer = automatisch</label><input type="number" id="own" step="0.1" min="8" max="40" placeholder="z. B. 19.5"></div>
 <div><label>Start-Ladestand: <b id="o_soc"></b> %</label><input type="range" id="soc" min="5" max="100" value="90"></div>
-<div><label>Ladestopp-Adresse (optional; leer = Vorschlag)</label><input type="text" id="stop" placeholder="Adresse oder lat,lon"></div>
-<div><label>Ankunft am Ladestopp (Wunsch): <b id="o_arr"></b> %</label><input type="range" id="arr" min="3" max="60" value="15"></div>
+<div><label>Ladestopp-Adressen (optional, mehrere mit ; trennen; leer = automatisch)</label><input type="text" id="stop" placeholder="Adresse oder lat,lon"></div>
+<div><label>Ankunft an Ladestopps (Wunsch): <b id="o_arr"></b> %</label><input type="range" id="arr" min="3" max="60" value="15"></div>
 <div><label>Laden bis (max.): <b id="o_chg"></b> %</label><input type="range" id="chg" min="30" max="100" value="80"></div>
 <div><label>Ankunft am Ziel (Wunsch): <b id="o_dst"></b> %</label><input type="range" id="dst" min="3" max="60" value="15"></div>
 <div><label>Ø Ladeleistung (kW)</label><input type="number" id="pw" value="100" min="20" max="250"></div>
@@ -178,7 +178,7 @@ document.getElementById('zclose').onclick=closeZoom;
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeZoom();});
 document.getElementById('zSoc').onclick=()=>{if(mkers.soc)openZoom(mkers.soc);};
 document.getElementById('zVer').onclick=()=>{if(mkers.ver)openZoom(mkers.ver);};
-window.pick=(lat,lon)=>{document.getElementById('stop').value=lat.toFixed(5)+','+lon.toFixed(5);run();};
+window.pick=(lat,lon)=>{const f=document.getElementById('stop');f.value=(f.value.trim()?f.value.trim()+'; ':'')+lat.toFixed(5)+','+lon.toFixed(5);run();};
 async function run(){
  const b=document.getElementById('go');b.disabled=true;
  try{
@@ -186,10 +186,11 @@ async function run(){
   const a=await geocode(document.getElementById('start').value);
   await new Promise(r=>setTimeout(r,1100));
   const c=await geocode(document.getElementById('ziel').value);
-  const stopTxt=document.getElementById('stop').value.trim();
-  let sp=null;if(stopTxt){await new Promise(r=>setTimeout(r,1100));sp=await geocode(stopTxt);}
+  const stopParts=document.getElementById('stop').value.split(';').map(t=>t.trim()).filter(Boolean);
+  const sps=[];for(const t of stopParts){await new Promise(r=>setTimeout(r,1100));sps.push(await geocode(t));}
+  sps.sort((x,y)=>hav(a,x)-hav(a,y));
   st('Berechne Route …');
-  const rr=await fetch(`https://router.project-osrm.org/route/v1/driving/${a[1]},${a[0]};${sp?sp[1]+','+sp[0]+';':''}${c[1]},${c[0]}?overview=full&geometries=geojson`);
+  const rr=await fetch(`https://router.project-osrm.org/route/v1/driving/${a[1]},${a[0]};${sps.map(q=>q[1]+','+q[0]+';').join('')}${c[1]},${c[0]}?overview=full&geometries=geojson`);
   const rj=await rr.json();if(!rj.routes||!rj.routes.length)throw new Error('Keine Route gefunden');
   const coords=rj.routes[0].geometry.coordinates.map(x=>[x[1],x[0]]);
   const distKm=rj.routes[0].distance/1000;
@@ -235,19 +236,31 @@ async function run(){
    E+=eBat;soc-=eBat/cap*100;time+=dist/v;
    rows.push({C:E,idx:i+1,d:B.d/1000,soc:soc,ele:B.ele,T:w.T,P:w.P,hw:hw*3.6,W:w.W,D:w.D,cons:eBat/(dist/1000)*100,ts:time,lat:B.lat,lon:B.lon});
   }
-  const arrT=val('arr'),dstT=val('dst'),chgMax=val('chg'),pw=val('pw')||100,N=rows.length;
-  let j=-1,mode='none';
-  if(sp){let bd=1e18;for(let i=1;i<N-1;i++){const dd=hav([pts[i].lat,pts[i].lon],sp);if(dd<bd){bd=dd;j=i;}}mode='user';}
-  else if(rows[N-1].soc<dstT){for(let i=1;i<N-1;i++){if(rows[i].soc>=arrT)j=i;}if(j<1)j=1;mode='auto';}
-  let plan=null;
-  if(j>0){const arrSoc=rows[j].soc;const needSoc=dstT+(rows[N-1].C-rows[j].C)/cap*100;
-   const T=Math.min(100,chgMax,Math.max(needSoc,arrSoc));const kwh=Math.max(0,(T-arrSoc)/100*cap);
-   plan={j:j,arrSoc:arrSoc,T:T,kwh:kwh,mins:kwh/pw*60,short:needSoc>T+0.01};}
-  const fin=[];
+  const arrT=val('arr'),dstT=val('dst'),chgMax=val('chg'),pw=val('pw')||100,N=rows.length,Cend=rows[N-1].C;
+  const forced=[];
+  for(const q of sps){let bd=1e18,jj=-1;for(let i=1;i<N-1;i++){const dd=hav([pts[i].lat,pts[i].lon],q);if(dd<bd){bd=dd;jj=i;}}if(jj>0&&!forced.includes(jj))forced.push(jj);}
+  forced.sort((x,y)=>x-y);
+  const stops=[],warn=[];let p=0,base=rows[0].soc;
+  const reach=i=>base-(rows[i].C-rows[p].C)/cap*100;
+  for(let guard=0;guard<10;guard++){
+   const nf=forced.find(f=>f>p);
+   let qg=-1;for(let i=p+1;i<N-1;i++){if(reach(i)>=arrT)qg=i;}
+   let q=-1,isForced=false;
+   if(nf!==undefined){if(qg<0||nf<=qg){q=nf;isForced=true;}else q=qg;}
+   else{if(reach(N-1)>=dstT)break;q=qg;if(q<0){for(let i=p+1;i<N-1;i++){if(reach(i)>=0)q=i;}}
+    if(q<0){warn.push('Mit dem aktuellen Akku ist nicht einmal der n\u00e4chste Streckenabschnitt erreichbar.');break;}}
+   const a2=reach(q);const need=dstT+(Cend-rows[q].C)/cap*100;
+   const T=Math.min(100,chgMax,Math.max(need,a2));const kwh=Math.max(0,(T-a2)/100*cap);
+   stops.push({j:q,arrSoc:a2,T:T,kwh:kwh,mins:kwh/pw*60,forced:isForced});
+   p=q;base=T;
+   if(T-a2<1&&reach(N-1)<dstT&&!forced.some(f=>f>p)){warn.push('Die Ladegrenze ist zu niedrig, um das Ziel zu erreichen. Schieber "Laden bis" erh\u00f6hen.');break;}
+  }
+  const totMins=stops.reduce((t,x)=>t+x.mins,0),totKwh=stops.reduce((t,x)=>t+x.kwh,0);
+  const fin=[];let bs=rows[0].soc,bc=0;
   rows.forEach((r,i)=>{
-   if(plan&&i===plan.j){fin.push(Object.assign({},r,{soc:plan.arrSoc}));fin.push(Object.assign({},r,{soc:plan.T}));}
-   else if(plan&&i>plan.j){fin.push(Object.assign({},r,{soc:plan.T-(r.C-rows[plan.j].C)/cap*100}));}
-   else fin.push(r);});
+   const sOf=bs-(r.C-bc)/cap*100;const st1=stops.find(x=>x.j===i);
+   if(st1){fin.push(Object.assign({},r,{soc:st1.arrSoc}));fin.push(Object.assign({},r,{soc:st1.T}));bs=st1.T;bc=r.C;}
+   else fin.push(Object.assign({},r,{soc:sOf}));});
   const socEnd=fin[fin.length-1].soc;
   const lowF=fin.find(f=>f.idx>0&&f.soc<=minsoc);
   layer.clearLayers();
@@ -256,39 +269,48 @@ async function run(){
   L.marker([pts[0].lat,pts[0].lon]).addTo(layer).bindTooltip('Start');
   L.marker([pts[pts.length-1].lat,pts[pts.length-1].lon]).addTo(layer).bindTooltip('Ziel');
   if(lowF)L.circleMarker([pts[lowF.idx].lat,pts[lowF.idx].lon],{radius:9,color:'red',fillOpacity:.8}).addTo(layer).bindTooltip(`Ladestand unter ${minsoc}% bei km ${lowF.d.toFixed(0)}`);
-  if(plan)L.circleMarker([pts[plan.j].lat,pts[plan.j].lon],{radius:11,color:'#0a0',fillColor:'#2c2',fillOpacity:.9}).addTo(layer).bindTooltip(`Ladestopp km ${rows[plan.j].d.toFixed(0)}: Ankunft ${plan.arrSoc.toFixed(0)} %, laden auf ${plan.T.toFixed(0)} %`);
-  const chc=document.getElementById('chcard'),chl=document.getElementById('chlist');chc.style.display='none';
-  if(plan&&mode==='auto'){
-   st('Suche Ladestationen …');
-   try{let cs=await chargers(pts[plan.j].lat,pts[plan.j].lon,8000);if(cs.length<3)cs=await chargers(pts[plan.j].lat,pts[plan.j].lon,20000);
-    chc.style.display='block';
-    chl.innerHTML=cs.length?cs.map(x=>{L.circleMarker([x.lat,x.lon],{radius:6,color:'#07a',fillOpacity:.9}).addTo(layer).bindTooltip(x.name+(x.kw?' ('+x.kw+' kW)':''));
-     return `<div class="row"><span class="n">${x.name} · ${x.kw?x.kw+' kW':'Leistung unbekannt'} · ${(x.d/1000).toFixed(1)} km Luftlinie vom Vorschlagspunkt</span><button onclick="pick(${x.lat},${x.lon})">Übernehmen</button></div>`;}).join(''):'Keine Schnelllader in der Nähe gefunden. Bitte Adresse selbst eintragen.';
-   }catch(e){chc.style.display='block';chl.textContent='Ladestationen konnten nicht geladen werden. Bitte Adresse selbst eintragen.';}}
+  stops.forEach((x,n)=>L.circleMarker([pts[x.j].lat,pts[x.j].lon],{radius:11,color:'#0a0',fillColor:'#2c2',fillOpacity:.9}).addTo(layer).bindTooltip(`Stopp ${n+1}, km ${rows[x.j].d.toFixed(0)}: Ankunft ${x.arrSoc.toFixed(0)} %, laden auf ${x.T.toFixed(0)} %`));
+  const chc=document.getElementById('chcard'),chl=document.getElementById('chlist');chc.style.display='none';chl.innerHTML='';
+  const autoS=stops.map((x,n)=>({s:x,n:n})).filter(x=>!x.s.forced).slice(0,4);
+  if(autoS.length){
+   chc.style.display='block';
+   for(const x of autoS){
+    st('Suche Ladestationen f\u00fcr Stopp '+(x.n+1)+' \u2026');
+    let h='<h4 style="margin:10px 0 4px">Stopp '+(x.n+1)+' (km '+rows[x.s.j].d.toFixed(0)+')</h4>';
+    try{let cs=await chargers(pts[x.s.j].lat,pts[x.s.j].lon,8000);if(cs.length<3)cs=await chargers(pts[x.s.j].lat,pts[x.s.j].lon,20000);
+     cs=cs.slice(0,4);
+     h+=cs.length?cs.map(c2=>{L.circleMarker([c2.lat,c2.lon],{radius:6,color:'#07a',fillOpacity:.9}).addTo(layer).bindTooltip(c2.name+(c2.kw?' ('+c2.kw+' kW)':''));
+      return `<div class="row"><span class="n">${c2.name} \u00b7 ${c2.kw?c2.kw+' kW':'Leistung unbekannt'} \u00b7 ${(c2.d/1000).toFixed(1)} km Luftlinie vom Vorschlagspunkt</span><button onclick="pick(${c2.lat},${c2.lon})">\u00dcbernehmen</button></div>`;}).join(''):'Keine Schnelllader in der N\u00e4he gefunden. Bitte Adresse selbst eintragen.';
+    }catch(e){h+='Ladestationen konnten nicht geladen werden. Bitte Adresse selbst eintragen.';}
+    chl.innerHTML+=h;
+    await new Promise(r=>setTimeout(r,600));
+   }
+  }
   map.fitBounds(L.polyline(coords).getBounds());
 
-  const dur=(time-t0)/3600+(plan?plan.mins/60:0);
+  const dur=(time-t0)/3600+totMins/60;
   document.getElementById('res').style.display='block';
   document.getElementById('kpi').innerHTML=[
-   ['Strecke',distKm.toFixed(0)+' km'],['Fahrzeit',Math.floor(dur)+' h '+Math.round((dur%1)*60)+' min'],
-   ['Ankunft',new Date((time+(plan?plan.mins*60:0))*1000).toLocaleString('de-DE',{weekday:'short',hour:'2-digit',minute:'2-digit'})],
-   ['Ladestand am Ziel',socEnd.toFixed(0)+' %'],['Ladestopp',plan?('km '+rows[plan.j].d.toFixed(0)+': an '+plan.arrSoc.toFixed(0)+' % → auf '+plan.T.toFixed(0)+' %, '+Math.round(plan.mins)+' min ('+plan.kwh.toFixed(0)+' kWh)'):'nicht nötig'],['Verbrauch Ø',(E/distKm*100).toFixed(1)+' kWh/100 km'],
-   ['Verbrauchsbasis',own>0?('eigener Wert '+own+' kWh/100 km'):'Modell automatisch'],['Energie gesamt',E.toFixed(1)+' kWh'],['Höhenmeter',sumUp.toFixed(0)+' ↑ / '+sumDown.toFixed(0)+' ↓'],
-   ['Strecke mit Stopp',plan?'ja':'nein']
+   ['Strecke',distKm.toFixed(0)+' km'],['Fahrzeit inkl. Laden',Math.floor(dur)+' h '+Math.round((dur%1)*60)+' min'],
+   ['Ankunft',new Date((time+totMins*60)*1000).toLocaleString('de-DE',{weekday:'short',hour:'2-digit',minute:'2-digit'})],
+   ['Ladestand am Ziel',socEnd.toFixed(0)+' %'],['Ladestopps',stops.length?(stops.length+' \u00b7 '+Math.round(totMins)+' min \u00b7 '+totKwh.toFixed(0)+' kWh'):'nicht n\u00f6tig'],['Verbrauch \u00d8',(E/distKm*100).toFixed(1)+' kWh/100 km'],
+   ['Verbrauchsbasis',own>0?('eigener Wert '+own+' kWh/100 km'):'Modell automatisch'],['Energie gesamt',E.toFixed(1)+' kWh'],['H\u00f6henmeter',sumUp.toFixed(0)+' \u2191 / '+sumDown.toFixed(0)+' \u2193']
   ].map(x=>`<div>${x[0]}<b>${x[1]}</b></div>`).join('');
 
   let msg=[];
-  if(!plan)msg.push('Kein Ladestopp nötig: Ankunft mit '+socEnd.toFixed(0)+' %.');
-  if(plan&&plan.arrSoc<minsoc)msg.push('Achtung: Am Ladestopp kommst du nur mit '+plan.arrSoc.toFixed(0)+' % an (unter '+minsoc+' %). Stopp weiter nach vorn legen.');
-  if(plan&&plan.short)msg.push('Mit Laden bis '+plan.T.toFixed(0)+' % kommst du am Ziel nur mit '+socEnd.toFixed(0)+' % an (Wunsch '+dstT+' %). Ladegrenze erhöhen oder zweiten Stopp einplanen.');
-  if(plan)msg.push('Ladezeit mit Ø '+pw+' kW gerechnet; Wetter nach dem Stopp zeitlich nicht verschoben.');
+  if(!stops.length)msg.push('Kein Ladestopp n\u00f6tig: Ankunft mit '+socEnd.toFixed(0)+' %.');
+  stops.forEach((x,n)=>msg.push(`<b>Stopp ${n+1}</b> (km ${rows[x.j].d.toFixed(0)}, ${x.forced?'deine Adresse':'Vorschlag'}): Ankunft ${x.arrSoc.toFixed(0)} % \u2192 laden auf ${x.T.toFixed(0)} % (${x.kwh.toFixed(0)} kWh, ca. ${Math.round(x.mins)} min)`));
+  stops.forEach((x,n)=>{if(x.arrSoc<minsoc)msg.push(`Achtung: Bei Stopp ${n+1} kommst du nur mit ${x.arrSoc.toFixed(0)} % an (unter ${minsoc} %).`);});
+  warn.forEach(w2=>msg.push(w2));
+  if(socEnd<dstT-0.5)msg.push('Am Ziel bleiben nur '+socEnd.toFixed(0)+' % (Wunsch '+dstT+' %). Ladegrenze erh\u00f6hen oder den Ankunftswert an Stopps senken.');
+  if(stops.length)msg.push('Ladezeit mit \u00d8 '+pw+' kW gerechnet; Wetter nach den Stopps zeitlich nicht verschoben.');
   document.getElementById('note').innerHTML=msg.join('<br>');
   const L_=rows.map(r=>r.d.toFixed(0));
   Object.values(charts).forEach(c=>c.destroy());
   const mkSoc=()=>({type:'line',data:{labels:fin.map(r=>r.d.toFixed(0)),datasets:[
    {label:'Ladestand (%)',data:fin.map(r=>r.soc),borderColor:'#4da3ff',backgroundColor:'#4da3ff33',fill:true,pointRadius:0},
    {label:'Mindest-Ladestand',data:fin.map(()=>minsoc),borderColor:'red',borderDash:[6,4],pointRadius:0}]},
-   options:{plugins:{title:{display:true,text:'Ladestand \u00fcber die Strecke (km)'}},scales:{y:{min:0,max:100}}}});
+   options:{plugins:{title:{display:true,text:'Ladestand \u00fcber die Strecke (km)'}},scales:{y:{min:Math.min(0,Math.floor(Math.min(...fin.map(r=>r.soc)))),max:100}}}});
   const mkVer=()=>({data:{labels:L_,datasets:[
    {type:'bar',label:'Verbrauch (kWh/100 km)',data:rows.map(r=>r.cons),backgroundColor:rows.map(r=>r.cons?colorFor(r.cons):'#ccc'),yAxisID:'y'},
    {type:'line',label:'H\u00f6he (m)',data:rows.map(r=>r.ele),borderColor:'#888',backgroundColor:'#8883',fill:true,pointRadius:0,yAxisID:'y1'}]},
