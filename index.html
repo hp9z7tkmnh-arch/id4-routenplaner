@@ -71,6 +71,17 @@ details summary{cursor:pointer;font-size:14px;padding:4px 0}
 <div style="margin-top:12px"><button id="go">Berechnen</button><div id="status"></div></div>
 </div>
 
+<div class="card">
+<details><summary><b>Ladezeit-Rechner</b></summary>
+<div class="grid" style="margin-top:8px">
+<div><label>Von Ladestand (%)</label><input type="number" id="lz_a" value="10" min="0" max="99"></div>
+<div><label>Bis Ladestand (%)</label><input type="number" id="lz_b" value="80" min="1" max="100"></div>
+<div><label>Leistung der Säule (kW)</label><input type="number" id="lz_p" value="150" min="2" max="400" list="lz_list"><datalist id="lz_list"><option value="11"><option value="22"><option value="50"><option value="75"><option value="100"><option value="150"><option value="175"><option value="350"></datalist></div>
+</div>
+<div id="lz_out" style="margin-top:10px"></div>
+<div class="hint">Näherung mit einer typischen Ladekurve des ID.4 Pro (77 kWh nutzbar; rund 28–32 min für 10–80 % an einer starken Schnellladesäule). Die Kurve ist ein Schätzwert, die echte Zeit hängt von Akkutemperatur, Vorkonditionierung und Säule ab. Bis 11 kW wird AC-Laden mit 90 % Wirkungsgrad gerechnet. Die Batteriegröße kommt aus dem Feld „Nutzbare Batterie“.</div>
+</details></div>
+
 <div class="card" id="res" style="display:none">
 <div class="kpi" id="kpi"></div><div id="note" style="margin-top:10px;font-size:14px"></div></div>
 <div class="card"><div id="map"></div></div>
@@ -383,5 +394,16 @@ async function run(){
  }catch(e){st('Fehler: '+e.message);}
  b.disabled=false;
 }
+const CURVE=[[0,130],[10,175],[30,150],[50,110],[65,85],[80,60],[90,38],[100,15]];
+function pAt(x){for(let i=0;i<CURVE.length-1;i++){const a=CURVE[i],b=CURVE[i+1];if(x<=b[0])return a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0]);}return CURVE[CURVE.length-1][1];}
+function calcLz(){
+ const a=val('lz_a'),b=val('lz_b'),pst=val('lz_p'),cap=val('cap'),o=document.getElementById('lz_out');
+ if(!(a>=0&&b<=100&&b>a&&pst>0&&cap>0)){o.textContent='Bitte g\u00fcltige Werte eingeben (von < bis, 0\u2013100 %).';return;}
+ const ac=pst<=11,n=Math.round((b-a)/0.1);let h=0;
+ for(let i=0;i<n;i++){const x=a+(i+0.5)*0.1;const P=ac?pst*0.9:Math.min(pAt(x),pst*0.92);h+=cap*0.001/P;}
+ const min=h*60,kwh=cap*(b-a)/100,avg=kwh/h,fin=new Date(Date.now()+min*60000);
+ const tm=Math.floor(min/60)>0?Math.floor(min/60)+' h '+Math.round(min%60)+' min':Math.round(min)+' min';
+ o.innerHTML=`<div class="kpi"><div>Ladezeit<b>${tm}</b></div><div>Energie im Akku<b>${kwh.toFixed(1)} kWh</b></div><div>\u00d8 Ladeleistung<b>${avg.toFixed(0)} kW</b></div><div>Fertig um (ab jetzt)<b>${fin.toLocaleString('de-DE',{hour:'2-digit',minute:'2-digit'})}</b></div></div>`;}
+['lz_a','lz_b','lz_p','cap'].forEach(id=>document.getElementById(id).addEventListener('input',calcLz));calcLz();
 document.getElementById('go').onclick=run;
 </script></body></html>
