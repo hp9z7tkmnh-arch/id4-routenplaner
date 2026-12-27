@@ -59,7 +59,7 @@ details summary{cursor:pointer;font-size:14px;padding:4px 0}
 <div><label>Ankunft an Ladestopps (Wunsch): <b id="o_arr"></b> %</label><input type="range" id="arr" min="3" max="60" value="15"></div>
 <div><label>Laden bis (max.): <b id="o_chg"></b> %</label><input type="range" id="chg" min="30" max="100" value="80"></div>
 <div><label>Ankunft am Ziel (Wunsch): <b id="o_dst"></b> %</label><input type="range" id="dst" min="3" max="60" value="15"></div>
-<div><label>Ø Ladeleistung (kW)</label><input type="number" id="pw" value="100" min="20" max="250"></div>
+<div><label>Max. Säulenleistung (kW) – begrenzt die Ladekurve</label><input type="number" id="pw" value="150" min="20" max="400"></div>
 <div><label>Nutzbare Batterie (kWh)</label><input type="number" id="cap" value="77" step="0.5"></div>
 <div><label>Zusatzgewicht Beladung (kg)</label><input type="number" id="load" value="100"></div>
 <div><label>Mindest-Ladestand (%)</label><input type="number" id="minsoc" value="10"></div>
@@ -77,7 +77,7 @@ details summary{cursor:pointer;font-size:14px;padding:4px 0}
 <div><label>Von Ladestand (%)</label><input type="number" id="lz_a" value="10" min="0" max="99"></div>
 <div><label>Bis Ladestand (%)</label><input type="number" id="lz_b" value="80" min="1" max="100"></div>
 <div><label>Leistung der Säule (kW)</label><input type="number" id="lz_p" value="150" min="2" max="400" list="lz_list"><datalist id="lz_list"><option value="11"><option value="22"><option value="50"><option value="75"><option value="100"><option value="150"><option value="175"><option value="350"></datalist></div>
-<div><label>Eigene Messung: Minuten für 10–80 % (optional)</label><input type="number" id="lz_m" min="10" max="120" step="0.5" placeholder="z. B. 30"></div>
+<div><label>Eigene Messung: Minuten für 10–80 % (optional, gilt auch für die Ladestopps)</label><input type="number" id="lz_m" min="10" max="120" step="0.5" placeholder="z. B. 30"></div>
 </div>
 <div id="lz_out" style="margin-top:10px"></div>
 <div class="hint">Kurve: gemessene Ladeleistung je Ladestand für den ID.4 Pro (Modelljahr 2026, 77 kWh nutzbar; Quelle evkx.net), mit 5 % Ladeverlust gerechnet. Das ergibt rund 28 min für 10–80 % an einer starken Schnellladesäule. Die Leistung der Säule begrenzt die Kurve. Die echte Zeit hängt von Akkutemperatur, Vorkonditionierung und Säule ab; mit einer eigenen Messung (10–80 %) wird die Kurve auf dein Auto skaliert. Bis 11 kW wird AC-Laden mit 90 % Wirkungsgrad gerechnet.</div>
@@ -300,7 +300,7 @@ async function run(){
    E+=eBat;soc-=eBat/cap*100;time+=dist/v;
    rows.push({C:E,idx:i+1,d:B.d/1000,soc:soc,ele:B.ele,T:w.T,P:w.P,hw:hw*3.6,W:w.W,D:w.D,cons:eBat/(dist/1000)*100,ts:time,lat:B.lat,lon:B.lon});
   }
-  const arrT=val('arr'),dstT=val('dst'),chgMax=val('chg'),pw=val('pw')||100,N=rows.length,Cend=rows[N-1].C;
+  const arrT=val('arr'),dstT=val('dst'),chgMax=val('chg'),pw=val('pw')||150,N=rows.length,Cend=rows[N-1].C;
   const forced=[];
   for(const q of sps){let bd=1e18,jj=-1;for(let i=1;i<N-1;i++){const dd=hav([pts[i].lat,pts[i].lon],q);if(dd<bd){bd=dd;jj=i;}}if(jj>0&&!forced.includes(jj))forced.push(jj);}
   forced.sort((x,y)=>x-y);
@@ -315,7 +315,7 @@ async function run(){
     if(q<0){warn.push('Mit dem aktuellen Akku ist nicht einmal der n\u00e4chste Streckenabschnitt erreichbar.');break;}}
    const a2=reach(q);const need=dstT+(Cend-rows[q].C)/cap*100;
    const T=Math.min(100,chgMax,Math.max(need,a2));const kwh=Math.max(0,(T-a2)/100*cap);
-   stops.push({j:q,arrSoc:a2,T:T,kwh:kwh,mins:kwh/pw*60,forced:isForced,st:(!isForced&&useCand&&candMap.has(q))?candMap.get(q)[0]:null});
+   stops.push({j:q,arrSoc:a2,T:T,kwh:kwh,mins:lzHours(a2,T,(!isForced&&useCand&&candMap.has(q)&&candMap.get(q)[0].kw>0)?Math.min(pw,candMap.get(q)[0].kw):pw,cap)*60*lzFactor(cap),forced:isForced,st:(!isForced&&useCand&&candMap.has(q))?candMap.get(q)[0]:null});
    p=q;base=T;
    if(T-a2<1&&reach(N-1)<dstT&&!forced.some(f=>f>p)){warn.push('Die Ladegrenze ist zu niedrig, um das Ziel zu erreichen. Schieber "Laden bis" erh\u00f6hen.');break;}
   }
@@ -365,7 +365,7 @@ async function run(){
   stops.forEach((x,n)=>{if(x.arrSoc<minsoc)msg.push(`Achtung: Bei Stopp ${n+1} kommst du nur mit ${x.arrSoc.toFixed(0)} % an (unter ${minsoc} %).`);});
   warn.forEach(w2=>msg.push(w2));
   if(socEnd<dstT-0.5)msg.push('Am Ziel bleiben nur '+socEnd.toFixed(0)+' % (Wunsch '+dstT+' %). Ladegrenze erh\u00f6hen oder den Ankunftswert an Stopps senken.');
-  if(stops.length)msg.push('Ladezeit mit \u00d8 '+pw+' kW gerechnet; Wetter nach den Stopps zeitlich nicht verschoben.');
+  if(stops.length)msg.push('Ladezeit mit Ladekurve gerechnet (S\u00e4ule max. '+pw+' kW, bei bekannter Stationsleistung begrenzt darauf); Wetter nach den Stopps zeitlich nicht verschoben.');
   document.getElementById('note').innerHTML=msg.join('<br>');
   const L_=rows.map(r=>r.d.toFixed(0));
   Object.values(charts).forEach(c=>c.destroy());
@@ -398,9 +398,10 @@ async function run(){
 const CURVE=[131,131,131,131,131,131,132,132,132,133,136,137,138,138,138,140,141,140,140,139,138,137,138,139,138,139,138,138,138,137,137,135,135,135,135,136,136,136,139,132,130,128,125,125,125,125,125,125,125,125,126,126,126,126,125,126,126,126,126,126,127,125,125,119,116,115,115,115,115,113,110,107,106,107,100,99,96,91,85,79,73,68,62,56,49,44,37,31,31,31,31,31,31,31,25,24,23,23,22,21,20];
 function pAt(x){const i=Math.max(0,Math.min(99,Math.floor(x))),f=x-i;return CURVE[i]+(CURVE[i+1]-CURVE[i])*f;}
 function lzHours(a,b,pst,cap){const n=Math.round((b-a)/0.1);let h=0;for(let i=0;i<n;i++){const x=a+(i+0.5)*0.1;h+=cap*0.001/(0.95*Math.min(pAt(x),pst));}return h;}
+function lzFactor(cap){const m=val('lz_m');if(!(m>0))return 1;const ref=lzHours(10,80,350,cap)*60;return ref>0?m/ref:1;}
 function calcLz(){
  const a=val('lz_a'),b=val('lz_b'),pst=val('lz_p'),cap=val('cap'),m=val('lz_m'),o=document.getElementById('lz_out');
- if(!(a>=0&&b<=100&&b>a&&pst>0&&cap>0)){o.textContent='Bitte gültige Werte eingeben (von < bis, 0–0 %).';return;}
+ if(!(a>=0&&b<=100&&b>a&&pst>0&&cap>0)){o.textContent='Bitte gültige Werte eingeben (von < bis, 0–100 %).';return;}
  const ac=pst<=11;let h,note='';
  if(ac){h=cap*(b-a)/100/(pst*0.9);}
  else{h=lzHours(a,b,pst,cap);if(m>0){const ref=lzHours(10,80,350,cap)*60;if(ref>0){h*=m/ref;note='Angepasst an deine Messung ('+m+' min für 10–80 %).';}}}
