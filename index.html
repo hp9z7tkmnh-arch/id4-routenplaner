@@ -1,30 +1,40 @@
 <!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ID.4 Pro Routen- und Akku-Prognose</title>
+<title>ID.4 Route</title>
+<meta name="theme-color" content="#001e50">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ID.4">
+<link rel="icon" type="image/png" href="data:image/png;base64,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">
+<link rel="apple-touch-icon" href="data:image/png;base64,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">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
 <style>
-body{font-family:system-ui,Arial,sans-serif;margin:0;background:#f3f5f7;color:#1b2430}
-header{background:#001e50;color:#fff;padding:12px 16px;font-size:18px}
+:root{--bg:#f3f5f7;--fg:#1b2430;--card:#fff;--mut:#456;--bd:#bcc;--in:#fff;--kpi:#eef3fb;--row:#eef}
+[data-theme=dark]{--bg:#12161c;--fg:#e6e9ee;--card:#1d242d;--mut:#9fb0c3;--bd:#3a4655;--in:#252e39;--kpi:#26313e;--row:#2c3643;color-scheme:dark}
+[data-theme=dark] .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.9) contrast(.9)}
+body{font-family:system-ui,Arial,sans-serif;margin:0;background:var(--bg);color:var(--fg)}
+header{background:#001e50;color:#fff;padding:12px 16px;font-size:18px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+header span{display:flex;align-items:center;gap:10px}
+header select{padding:5px;border-radius:6px;font-size:14px}
 main{max-width:1100px;margin:auto;padding:12px}
-.card{background:#fff;border-radius:10px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px #0002}
+.card{background:var(--card);border-radius:10px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px #0002}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
-label{font-size:13px;display:block;margin-bottom:3px;color:#456}
-input[type=text],input[type=number],input[type=datetime-local]{width:100%;box-sizing:border-box;padding:7px;border:1px solid #bcc;border-radius:6px;font-size:15px}
+label{font-size:13px;display:block;margin-bottom:3px;color:var(--mut)}
+input[type=text],input[type=number],input[type=datetime-local]{width:100%;box-sizing:border-box;padding:7px;border:1px solid var(--bd);background:var(--in);color:var(--fg);border-radius:6px;font-size:15px}
 button{background:#001e50;color:#fff;border:0;border-radius:8px;padding:11px 20px;font-size:16px;cursor:pointer}
 button:disabled{opacity:.5}
 h3{margin:0 0 10px}
-.row{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #eef}
+.row{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--row)}
 .row .n{flex:1}.row input[type=number]{width:80px}
 #map{height:380px;border-radius:8px}
 .kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
-.kpi div{background:#eef3fb;border-radius:8px;padding:10px}.kpi b{display:block;font-size:20px}
+.kpi div{background:var(--kpi);border-radius:8px;padding:10px}.kpi b{display:block;font-size:20px}
 #status{margin-top:8px;font-size:14px;color:#a40}
 canvas{max-height:260px}
 </style></head><body>
-<header>ID.4 Pro – Routen- und Akku-Prognose</header>
+<header><span><svg width="36" height="36" viewBox="0 0 36 36"><circle cx="18" cy="18" r="16" fill="#001e50" stroke="#4da3ff" stroke-width="2"/><text x="18" y="22" text-anchor="middle" font-size="11" font-weight="700" fill="#fff" font-family="Arial,sans-serif">ID.4</text></svg>ID.4 Pro – Routen- und Akku-Prognose</span><select id="theme"><option value="dark">Dunkel</option><option value="light">Hell</option><option value="auto">Automatisch</option></select></header>
 <main>
 <div class="card"><h3>Route &amp; Fahrt</h3>
 <div class="grid">
@@ -52,7 +62,7 @@ canvas{max-height:260px}
 <div class="card"><canvas id="cSoc"></canvas></div>
 <div class="card"><canvas id="cVer"></canvas></div>
 <div class="card"><canvas id="cWet"></canvas></div>
-<div class="card" style="font-size:13px;color:#567">Näherungsmodell (Physik: Luftwiderstand, Rollwiderstand, Steigung, Rekuperation, Nebenverbraucher). Wetter: Open-Meteo, Routing: OSRM, Geocoding: Nominatim, Karten: OpenStreetMap. Alles kostenfrei, kein Konto nötig. Ladestopps und Akku-Vorkonditionierung sind nicht berücksichtigt.</div>
+<div class="card" style="font-size:13px;color:var(--mut)">Näherungsmodell (Physik: Luftwiderstand, Rollwiderstand, Steigung, Rekuperation, Nebenverbraucher). Wetter: Open-Meteo, Routing: OSRM, Geocoding: Nominatim, Karten: OpenStreetMap. Alles kostenfrei, kein Konto nötig. Ladestopps und Akku-Vorkonditionierung sind nicht berücksichtigt.</div>
 </main>
 <script>
 const VERB=[
@@ -86,6 +96,12 @@ const map=L.map('map').setView([51,10],6);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map);
 let layer=L.layerGroup().addTo(map),charts={};
 const st=t=>document.getElementById('status').textContent=t;
+const themeSel=document.getElementById('theme');
+function applyTheme(){const m=themeSel.value;const dark=m==='dark'||(m==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches);
+ document.documentElement.dataset.theme=dark?'dark':'light';
+ Chart.defaults.color=dark?'#d5dbe3':'#444';Chart.defaults.borderColor=dark?'#3a4655':'rgba(0,0,0,0.1)';
+ Object.values(charts).forEach(c=>c.update());localStorage.setItem('theme',m);}
+themeSel.value=localStorage.getItem('theme')||'dark';themeSel.onchange=applyTheme;applyTheme();
 
 async function geocode(q){
  const m=q.match(/^\s*(-?\d+(\.\d+)?)\s*,\s*(-?\d+(\.\d+)?)\s*$/);
@@ -203,7 +219,7 @@ async function run(){
   const L_=rows.map(r=>r.d.toFixed(0));
   Object.values(charts).forEach(c=>c.destroy());
   charts.soc=new Chart('cSoc',{type:'line',data:{labels:L_,datasets:[
-   {label:'Ladestand (%)',data:rows.map(r=>r.soc),borderColor:'#001e50',backgroundColor:'#001e5022',fill:true,pointRadius:0},
+   {label:'Ladestand (%)',data:rows.map(r=>r.soc),borderColor:'#4da3ff',backgroundColor:'#4da3ff33',fill:true,pointRadius:0},
    {label:'Mindest-Ladestand',data:rows.map(()=>minsoc),borderColor:'red',borderDash:[6,4],pointRadius:0}]},
    options:{plugins:{title:{display:true,text:'Ladestand über die Strecke (km)'}},scales:{y:{min:0,max:100}}}});
   charts.ver=new Chart('cVer',{data:{labels:L_,datasets:[
