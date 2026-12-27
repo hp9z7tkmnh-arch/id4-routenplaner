@@ -41,38 +41,38 @@ canvas{max-height:260px}
 #zclose{position:absolute;top:8px;right:8px;padding:6px 12px;font-size:14px;z-index:2}
 .chk{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--fg);margin:4px 0}.chk input{width:auto}
 details summary{cursor:pointer;font-size:14px;padding:4px 0}
+.card>details{border-top:1px solid var(--row);padding:8px 0}.card>h3+details{border-top:0}
+details.inner{margin-top:10px;padding-left:8px;border-left:3px solid var(--row)}
+.sub{font-size:12px;color:var(--mut);margin-left:6px}
 .grid select{width:100%;padding:7px;border:1px solid var(--bd);background:var(--in);color:var(--fg);border-radius:6px;font-size:15px}
 </style></head><body>
 <header><span><svg width="36" height="36" viewBox="0 0 36 36"><circle cx="18" cy="18" r="16" fill="#001e50" stroke="#4da3ff" stroke-width="2"/><text x="18" y="22" text-anchor="middle" font-size="11" font-weight="700" fill="#fff" font-family="Arial,sans-serif">ID.4</text></svg>ID.4 Pro – Routen- und Akku-Prognose</span><select id="theme"><option value="dark">Dunkel</option><option value="light">Hell</option><option value="auto">Automatisch</option></select></header>
 <main>
-<div class="card"><h3>Route &amp; Fahrt</h3>
+<div class="card"><h3>Route</h3>
 <div class="grid">
 <div><label>Startpunkt</label><select id="smode"><option value="addr">Adresse eingeben</option><option value="gps">Aktueller Standort</option></select></div>
 <div><label>Start (Ort oder lat,lon)</label><input type="text" id="start" value="Leipzig"></div>
 <div><label>Ziel</label><input type="text" id="ziel" value="München"></div>
 <div><label>Abfahrt</label><input type="datetime-local" id="zeit"></div>
-<div><label>Geschwindigkeit (km/h) – eigene Eingabe</label><input type="number" id="speed" value="130" min="30" max="180" step="1"></div>
-<div><label>Eigener Verbrauch (kWh/100 km) bei dieser Geschwindigkeit; leer = automatisch</label><input type="number" id="own" step="0.1" min="8" max="40" value="18" placeholder="z. B. 19.5"></div>
 <div><label>Start-Ladestand: <b id="o_soc"></b> %</label><input type="range" id="soc" min="5" max="100" value="90"></div>
-<div><label>Ladestopp-Adressen (optional, mehrere mit ; trennen; leer = automatisch)</label><input type="text" id="stop" placeholder="Adresse oder lat,lon"></div>
-<div style="grid-column:1/-1"><details><summary>Akzeptierte Ladeanbieter (Fleetcor) <span id="provsum"></span></summary><div id="provlist"></div><label>Weitere Anbieter (Komma-getrennt)</label><input type="text" id="prov" value=""><div class="hint">Nichts angewählt = alle Schnelllader.</div></details></div>
-<div><label>Ankunft an Ladestopps (Wunsch): <b id="o_arr"></b> %</label><input type="range" id="arr" min="3" max="60" value="15"></div>
-<div><label>Laden bis (max.): <b id="o_chg"></b> %</label><input type="range" id="chg" min="30" max="100" value="80"></div>
-<div><label>Ankunft am Ziel (Wunsch): <b id="o_dst"></b> %</label><input type="range" id="dst" min="3" max="60" value="15"></div>
-<div><label>Max. Säulenleistung (kW) – begrenzt die Ladekurve</label><input type="number" id="pw" value="150" min="20" max="400"></div>
-<div><label>Nutzbare Batterie (kWh)</label><input type="number" id="cap" value="77" step="0.5"></div>
-<div><label>Zusatzgewicht Beladung (kg)</label><input type="number" id="load" value="100"></div>
-<div><label>Mindest-Ladestand (%)</label><input type="number" id="minsoc" value="10"></div>
-</div></div>
-
-<div class="card">
-<details><summary><b>Verbraucher ein/aus</b></summary><div id="verb"></div></details>
-<details style="margin-top:8px"><summary><b>Umwelteinflüsse im Modell</b></summary><div id="env"></div></details>
+<div><label>Geschwindigkeit (km/h)</label><input type="number" id="speed" value="130" min="30" max="180" step="1"></div>
+<div><label>Eigener Verbrauch (kWh/100 km); leer = automatisch</label><input type="number" id="own" step="0.1" min="8" max="40" value="18" placeholder="z. B. 19.5"></div>
+</div>
 <div style="margin-top:12px"><button id="go">Berechnen</button><div id="status"></div></div>
 </div>
 
-<div class="card">
-<details><summary><b>Ladezeit-Rechner</b></summary>
+<div class="card"><h3>Einstellungen</h3>
+<details><summary><b>Laden unterwegs</b> <span class="sub">Ankunft, Ladegrenze, Anbieter, Ladezeit</span></summary>
+<div class="grid" style="margin-top:8px">
+<div><label>Ankunft an Ladestopps (Wunsch): <b id="o_arr"></b> %</label><input type="range" id="arr" min="3" max="60" value="15"></div>
+<div><label>Laden bis (max.): <b id="o_chg"></b> %</label><input type="range" id="chg" min="30" max="100" value="80"></div>
+<div><label>Ankunft am Ziel (Wunsch): <b id="o_dst"></b> %</label><input type="range" id="dst" min="3" max="60" value="15"></div>
+<div><label>Mindest-Ladestand (%)</label><input type="number" id="minsoc" value="10"></div>
+<div><label>Max. Säulenleistung (kW) – begrenzt die Ladekurve</label><input type="number" id="pw" value="150" min="20" max="400"></div>
+<div><label>Ladestopp-Adressen (optional, mehrere mit ; trennen; leer = automatisch)</label><input type="text" id="stop" placeholder="Adresse oder lat,lon"></div>
+</div>
+<details class="inner"><summary>Akzeptierte Ladeanbieter (Fleetcor) <span id="provsum"></span></summary><div id="provlist"></div><label>Weitere Anbieter (Komma-getrennt)</label><input type="text" id="prov" value=""><div class="hint">Nichts angewählt = alle Schnelllader.</div></details>
+<details class="inner"><summary>Ladezeit-Rechner und eigene Messung</summary>
 <div class="grid" style="margin-top:8px">
 <div><label>Von Ladestand (%)</label><input type="number" id="lz_a" value="10" min="0" max="99"></div>
 <div><label>Bis Ladestand (%)</label><input type="number" id="lz_b" value="80" min="1" max="100"></div>
@@ -81,12 +81,21 @@ details summary{cursor:pointer;font-size:14px;padding:4px 0}
 </div>
 <div id="lz_out" style="margin-top:10px"></div>
 <div class="hint">Kurve: gemessene Ladeleistung je Ladestand für den ID.4 Pro (Modelljahr 2026, 77 kWh nutzbar; Quelle evkx.net), mit 5 % Ladeverlust gerechnet. Das ergibt rund 28 min für 10–80 % an einer starken Schnellladesäule. Die Leistung der Säule begrenzt die Kurve. Die echte Zeit hängt von Akkutemperatur, Vorkonditionierung und Säule ab; mit einer eigenen Messung (10–80 %) wird die Kurve auf dein Auto skaliert. Bis 11 kW wird AC-Laden mit 90 % Wirkungsgrad gerechnet.</div>
-</details></div>
+</details>
+</details>
+<details><summary><b>Fahrzeug</b> <span class="sub">Batterie, Beladung</span></summary>
+<div class="grid" style="margin-top:8px">
+<div><label>Nutzbare Batterie (kWh)</label><input type="number" id="cap" value="77" step="0.5"></div>
+<div><label>Zusatzgewicht Beladung (kg)</label><input type="number" id="load" value="100"></div>
+</div></details>
+<details><summary><b>Verbraucher</b> <span class="sub">Heizung, Licht, Infotainment</span></summary><div id="verb"></div></details>
+<details><summary><b>Umwelteinflüsse</b> <span class="sub">Wind, Regen, Temperatur, Höhe</span></summary><div id="env"></div></details>
+</div>
 
-<div class="card" id="res" style="display:none">
+<div class="card" id="res" style="display:none"><h3>Ergebnis</h3>
 <div class="kpi" id="kpi"></div><div id="note" style="margin-top:10px;font-size:14px"></div></div>
-<div class="card"><div id="map"></div></div>
 <div class="card" id="chcard" style="display:none"><h3>Ladestationen (nur Anbieter deiner Fleetcor-Karte)</h3><div id="chlist"></div><div class="hint">Die Anbieterliste (Tesla, IONITY, Fastned, EnBW, innogy/E.ON, Allego) nennt Fleetcor für die Travelcard; eine vollständige öffentliche Liste gibt es nicht. Die Akzeptanz an der Säule vorab in der Fleetcor App prüfen. Eigene Anbieter oben ergänzen.</div></div>
+<div class="card"><h3>Karte</h3><div id="map"></div></div>
 <div class="card zoomable" id="zSoc"><canvas id="cSoc"></canvas><div class="hint">Antippen zum Vergrößern</div></div>
 <div class="card zoomable" id="zVer"><canvas id="cVer"></canvas><div class="hint">Antippen zum Vergrößern</div></div>
 <div class="card"><h3>Wetter entlang der Route</h3><div id="wmap"></div><div class="hint">Pfeile zeigen, wohin der Wind weht. Farbe: Windstärke (blau schwach bis rot ab 50 km/h). Beschriftung: Temperatur °C · Wind km/h. Blauer Kreis: Regen. Pfeil antippen für Details.</div></div>
@@ -273,12 +282,14 @@ async function run(){
   let k=1;
   if(own>0){const F0=0.5*1.204*CdA*v*v+0.0095*mass*g;const refMech=F0/36/0.88;const refAux=0.35/(v*3.6)*100;k=Math.max(0.2,(own-refAux)/refMech);}
 
-  let soc=val('soc'),time=t0,E=0;
   const aux=VERB.filter(x=>x.id!=='hvac'&&chk(x.id)).reduce((s,x)=>s+(parseFloat(document.getElementById('k_'+x.id).value)||0),0);
+  const arrT=val('arr'),dstT=val('dst'),chgMax=val('chg'),pw=val('pw')||150;
+  function plan(prev){
+  let soc=val('soc'),time=t0,drive=t0,E=0,sumUp=0,sumDown=0;
   const rows=[{d:0,soc:soc,ele:pts[0].ele,T:null,P:0,hw:0,cons:null,ts:t0,C:0,idx:0}];
-  let lowIdx=-1,sumUp=0,sumDown=0;
   for(let i=0;i<pts.length-1;i++){
    const A=pts[i],B=pts[i+1],dist=B.d-A.d;
+   time+=prev.filter(s=>s.j===i).reduce((q2,s)=>q2+s.mins*60,0);
    const w=W?wx(W[i],time):{T:15,P:0,W:0,D:0};
    const T=chk('temp')?w.T:15;
    const brg=bearing([A.lat,A.lon],[B.lat,B.lon]);
@@ -297,10 +308,10 @@ async function run(){
    const hvac=chk('hvac')?(T<18?Math.min(3.5,(18-T)*0.13):(T>24?Math.min(2.5,(T-24)*0.2):0)):0;
    const hours=dist/v/3600;
    eBat+=(aux+hvac)*hours;
-   E+=eBat;soc-=eBat/cap*100;time+=dist/v;
+   E+=eBat;soc-=eBat/cap*100;time+=dist/v;drive+=dist/v;
    rows.push({C:E,idx:i+1,d:B.d/1000,soc:soc,ele:B.ele,T:w.T,P:w.P,hw:hw*3.6,W:w.W,D:w.D,cons:eBat/(dist/1000)*100,ts:time,lat:B.lat,lon:B.lon});
   }
-  const arrT=val('arr'),dstT=val('dst'),chgMax=val('chg'),pw=val('pw')||150,N=rows.length,Cend=rows[N-1].C;
+  const N=rows.length,Cend=rows[N-1].C;
   const forced=[];
   for(const q of sps){let bd=1e18,jj=-1;for(let i=1;i<N-1;i++){const dd=hav([pts[i].lat,pts[i].lon],q);if(dd<bd){bd=dd;jj=i;}}if(jj>0&&!forced.includes(jj))forced.push(jj);}
   forced.sort((x,y)=>x-y);
@@ -320,6 +331,11 @@ async function run(){
    if(T-a2<1&&reach(N-1)<dstT&&!forced.some(f=>f>p)){warn.push('Die Ladegrenze ist zu niedrig, um das Ziel zu erreichen. Schieber "Laden bis" erh\u00f6hen.');break;}
   }
   if(!useCand&&stops.some(x=>!x.forced))warn.push(stFail?'Ladestationen konnten nicht geladen werden; die Stopps sind nur Streckenpunkte. Bitte Adressen selbst eintragen.':'Keine Ladestationen der gew\u00e4hlten Anbieter entlang der Route gefunden; die Stopps sind nur Streckenpunkte.');
+  return {rows,stops,warn,E,drive,sumUp,sumDown};
+  }
+  let R=plan([]);R=plan(R.stops);R=plan(R.stops);
+  const {rows,stops,warn,E,sumUp,sumDown}=R,N=rows.length,time=R.drive;
+
   const totMins=stops.reduce((t,x)=>t+x.mins,0),totKwh=stops.reduce((t,x)=>t+x.kwh,0);
   const fin=[];let bs=rows[0].soc,bc=0;
   rows.forEach((r,i)=>{
@@ -365,7 +381,7 @@ async function run(){
   stops.forEach((x,n)=>{if(x.arrSoc<minsoc)msg.push(`Achtung: Bei Stopp ${n+1} kommst du nur mit ${x.arrSoc.toFixed(0)} % an (unter ${minsoc} %).`);});
   warn.forEach(w2=>msg.push(w2));
   if(socEnd<dstT-0.5)msg.push('Am Ziel bleiben nur '+socEnd.toFixed(0)+' % (Wunsch '+dstT+' %). Ladegrenze erh\u00f6hen oder den Ankunftswert an Stopps senken.');
-  if(stops.length)msg.push('Ladezeit mit Ladekurve gerechnet (S\u00e4ule max. '+pw+' kW, bei bekannter Stationsleistung begrenzt darauf); Wetter nach den Stopps zeitlich nicht verschoben.');
+  if(stops.length)msg.push('Ladezeit mit Ladekurve gerechnet (S\u00e4ule max. '+pw+' kW, bei bekannter Stationsleistung begrenzt darauf); Wetter und Wind nach den Stopps sind zeitlich mitgerechnet.');
   document.getElementById('note').innerHTML=msg.join('<br>');
   const L_=rows.map(r=>r.d.toFixed(0));
   Object.values(charts).forEach(c=>c.destroy());
