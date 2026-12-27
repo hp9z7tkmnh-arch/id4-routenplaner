@@ -43,6 +43,10 @@ canvas{max-height:260px}
 .tabs{display:flex;gap:8px;max-width:1100px;margin:auto;padding:10px 12px 0;box-sizing:border-box}
 .tabs button{flex:1;background:var(--card);color:var(--fg);border:1px solid var(--bd);padding:10px}
 .tabs button.on{background:#001e50;color:#fff;border-color:#001e50}
+.sec{padding:6px 12px;font-size:14px}
+.fsmap{position:fixed!important;top:0;left:0;width:100vw!important;height:100vh!important;height:100dvh!important;z-index:9998;border-radius:0!important}
+.viarow{display:flex;gap:6px;margin-bottom:6px}
+.viarow input{flex:1}
 details summary{cursor:pointer;font-size:14px;padding:4px 0}
 .card>details{border-top:1px solid var(--row);padding:8px 0}.card>h3+details{border-top:0}
 details.inner{margin-top:10px;padding-left:8px;border-left:3px solid var(--row)}
@@ -57,6 +61,7 @@ details.inner{margin-top:10px;padding-left:8px;border-left:3px solid var(--row)}
 <div class="grid">
 <div><label>Startpunkt</label><select id="smode"><option value="addr">Adresse eingeben</option><option value="gps">Aktueller Standort</option></select></div>
 <div><label>Start (Ort oder lat,lon)</label><input type="text" id="start" value="Leipzig"></div>
+<div style="grid-column:1/-1"><label>Zwischenziele (in Reihenfolge)</label><div id="vias"></div><button type="button" class="sec" id="addvia">+ Zwischenziel</button></div>
 <div><label>Ziel</label><input type="text" id="ziel" value="München"></div>
 <div><label>Abfahrt</label><input type="datetime-local" id="zeit"></div>
 <div><label>Start-Ladestand: <b id="o_soc"></b> %</label><input type="range" id="soc" min="5" max="100" value="90"></div>
@@ -155,6 +160,14 @@ const me={pos:null};
 function locCtl(mp){const c=L.control({position:'topleft'});c.onAdd=()=>{const d=L.DomUtil.create('div','leaflet-bar');const a=L.DomUtil.create('a','',d);a.href='#';a.title='Mein Standort';a.innerHTML='\ud83d\udccd';a.style.cssText='font-size:18px;line-height:30px;text-align:center;width:30px;height:30px;display:block;background:#fff';
  L.DomEvent.on(a,'click',e=>{L.DomEvent.preventDefault(e);if(me.pos)mp.setView(me.pos,Math.max(mp.getZoom(),12));else alert('Standort noch nicht verf\u00fcgbar. Bitte Standortfreigabe im Browser erlauben.');});return d;};c.addTo(mp);}
 locCtl(map);locCtl(wmap);
+function fsCtl(mp){const c=L.control({position:'topright'});c.onAdd=()=>{const d=L.DomUtil.create('div','leaflet-bar');const a=L.DomUtil.create('a','',d);a.href='#';a.title='Vollbild';a.style.cssText='width:30px;height:30px;display:flex;align-items:center;justify-content:center;background:#fff';
+ const ico=['<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="#000" stroke-width="2"><path d="M2 7V2h5M11 2h5v5M16 11v5h-5M7 16H2v-5"/></svg>','<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="#000" stroke-width="2"><path d="M3 3l12 12M15 3L3 15"/></svg>'];a.innerHTML=ico[0];
+ const el=mp.getContainer();
+ const tog=on=>{el.classList.toggle('fsmap',on);document.body.style.overflow=on?'hidden':'';a.innerHTML=ico[on?1:0];a.title=on?'Schlie\u00dfen':'Vollbild';setTimeout(()=>mp.invalidateSize(),50);};
+ L.DomEvent.on(a,'click',e=>{L.DomEvent.preventDefault(e);L.DomEvent.stopPropagation(e);tog(!el.classList.contains('fsmap'));});
+ mp._fs=tog;return d;};c.addTo(mp);}
+fsCtl(map);fsCtl(wmap);
+document.addEventListener('keydown',e=>{if(e.key==='Escape')[map,wmap].forEach(m=>{if(m.getContainer().classList.contains('fsmap'))m._fs(false);});});
 function showMe(pos){const ll=[pos.coords.latitude,pos.coords.longitude];me.pos=ll;
  [map,wmap].forEach((mp,k)=>{if(!me['m'+k]){me['m'+k]=L.circleMarker(ll,{radius:8,color:'#fff',weight:3,fillColor:'#1a73e8',fillOpacity:1}).addTo(mp).bindTooltip('Dein Standort');me['a'+k]=L.circle(ll,{radius:pos.coords.accuracy,color:'#1a73e8',weight:1,fillOpacity:.1}).addTo(mp);}
  else{me['m'+k].setLatLng(ll);me['a'+k].setLatLng(ll);me['a'+k].setRadius(pos.coords.accuracy);}});}
@@ -262,8 +275,12 @@ async function run(){
   const stopParts=document.getElementById('stop').value.split(';').map(t=>t.trim()).filter(Boolean);
   const sps=[];for(const t of stopParts){await new Promise(r=>setTimeout(r,1100));sps.push(await geocode(t));}
   sps.sort((x,y)=>hav(a,x)-hav(a,y));
+  const viaParts=[...document.querySelectorAll('.via')].map(i=>i.value.trim()).filter(Boolean);
+  const vias=[];for(const t of viaParts){await new Promise(r=>setTimeout(r,1100));vias.push(await geocode(t));}
+  const seq=[a].concat(vias,[c]);
+  for(const q of sps){let bi=0,bd=1e18;for(let i=0;i<seq.length-1;i++){const d=hav(seq[i],q)+hav(q,seq[i+1])-hav(seq[i],seq[i+1]);if(d<bd){bd=d;bi=i;}}seq.splice(bi+1,0,q);}
   st('Berechne Route …');
-  const rr=await fetch(`https://router.project-osrm.org/route/v1/driving/${a[1]},${a[0]};${sps.map(q=>q[1]+','+q[0]+';').join('')}${c[1]},${c[0]}?overview=full&geometries=geojson`);
+  const rr=await fetch(`https://router.project-osrm.org/route/v1/driving/${seq.map(q=>q[1]+','+q[0]).join(';')}?overview=full&geometries=geojson`);
   const rj=await rr.json();if(!rj.routes||!rj.routes.length)throw new Error('Keine Route gefunden');
   const coords=rj.routes[0].geometry.coordinates.map(x=>[x[1],x[0]]);
   const distKm=rj.routes[0].distance/1000;
@@ -357,6 +374,7 @@ async function run(){
    .bindTooltip(`km ${rows[i].d.toFixed(0)}: ${rows[i].cons.toFixed(1)} kWh/100 km, ${rows[i].T!==null?rows[i].T.toFixed(0)+' °C':''}, Wind ${rows[i].hw.toFixed(0)} km/h`);
   L.marker([pts[0].lat,pts[0].lon]).addTo(layer).bindTooltip('Start');
   L.marker([pts[pts.length-1].lat,pts[pts.length-1].lon]).addTo(layer).bindTooltip('Ziel');
+  vias.forEach((q,i)=>L.marker(q).addTo(layer).bindTooltip('Zwischenziel '+(i+1)));
   if(lowF)L.circleMarker([pts[lowF.idx].lat,pts[lowF.idx].lon],{radius:9,color:'red',fillOpacity:.8}).addTo(layer).bindTooltip(`Ladestand unter ${minsoc}% bei km ${lowF.d.toFixed(0)}`);
   stops.forEach((x,n)=>{const ll=x.st?[x.st.lat,x.st.lon]:[pts[x.j].lat,pts[x.j].lon];L.circleMarker(ll,{radius:11,color:'#0a0',fillColor:'#2c2',fillOpacity:.9}).addTo(layer).bindTooltip(`Stopp ${n+1}${x.st?' ('+x.st.name+')':''}, km ${rows[x.j].d.toFixed(0)}: Ankunft ${x.arrSoc.toFixed(0)} %, laden auf ${x.T.toFixed(0)} %`);});
   const chc=document.getElementById('chcard'),chl=document.getElementById('chlist');chc.style.display='none';chl.innerHTML='';
@@ -436,5 +454,7 @@ function calcLz(){
 function showTab(t){document.getElementById('tab_route').style.display=t==='route'?'':'none';document.getElementById('tab_set').style.display=t==='set'?'':'none';document.getElementById('t_route').classList.toggle('on',t==='route');document.getElementById('t_set').classList.toggle('on',t==='set');if(t==='route')setTimeout(()=>{map.invalidateSize();wmap.invalidateSize();},100);}
 document.getElementById('t_route').onclick=()=>showTab('route');document.getElementById('t_set').onclick=()=>showTab('set');
 document.getElementById('go2').onclick=()=>{showTab('route');run();};
+function addVia(){const d=document.createElement('div');d.className='viarow';d.innerHTML='<input type="text" class="via" placeholder="Zwischenziel (Ort oder lat,lon)"><button type="button" class="sec">\u2715</button>';d.querySelector('button').onclick=()=>d.remove();document.getElementById('vias').appendChild(d);d.querySelector('input').focus();}
+document.getElementById('addvia').onclick=addVia;
 document.getElementById('go').onclick=run;
 </script></body></html>
