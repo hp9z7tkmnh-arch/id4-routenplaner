@@ -40,6 +40,9 @@ canvas{max-height:260px}
 #zoom .zbox{background:var(--card);border-radius:10px;padding:12px;width:100%;max-width:1400px;height:85vh;position:relative;box-sizing:border-box}
 #zclose{position:absolute;top:8px;right:8px;padding:6px 12px;font-size:14px;z-index:2}
 .chk{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--fg);margin:4px 0}.chk input{width:auto}
+.tabs{display:flex;gap:8px;max-width:1100px;margin:auto;padding:10px 12px 0;box-sizing:border-box}
+.tabs button{flex:1;background:var(--card);color:var(--fg);border:1px solid var(--bd);padding:10px}
+.tabs button.on{background:#001e50;color:#fff;border-color:#001e50}
 details summary{cursor:pointer;font-size:14px;padding:4px 0}
 .card>details{border-top:1px solid var(--row);padding:8px 0}.card>h3+details{border-top:0}
 details.inner{margin-top:10px;padding-left:8px;border-left:3px solid var(--row)}
@@ -47,7 +50,9 @@ details.inner{margin-top:10px;padding-left:8px;border-left:3px solid var(--row)}
 .grid select{width:100%;padding:7px;border:1px solid var(--bd);background:var(--in);color:var(--fg);border-radius:6px;font-size:15px}
 </style></head><body>
 <header><span><svg width="36" height="36" viewBox="0 0 36 36"><circle cx="18" cy="18" r="16" fill="#001e50" stroke="#4da3ff" stroke-width="2"/><text x="18" y="22" text-anchor="middle" font-size="11" font-weight="700" fill="#fff" font-family="Arial,sans-serif">ID.4</text></svg>ID.4 Pro – Routen- und Akku-Prognose</span><select id="theme"><option value="dark">Dunkel</option><option value="light">Hell</option><option value="auto">Automatisch</option></select></header>
+<div class="tabs"><button id="t_route" class="on">Route &amp; Ergebnis</button><button id="t_set">Einstellungen</button></div>
 <main>
+<div id="tab_route">
 <div class="card"><h3>Route</h3>
 <div class="grid">
 <div><label>Startpunkt</label><select id="smode"><option value="addr">Adresse eingeben</option><option value="gps">Aktueller Standort</option></select></div>
@@ -55,14 +60,22 @@ details.inner{margin-top:10px;padding-left:8px;border-left:3px solid var(--row)}
 <div><label>Ziel</label><input type="text" id="ziel" value="München"></div>
 <div><label>Abfahrt</label><input type="datetime-local" id="zeit"></div>
 <div><label>Start-Ladestand: <b id="o_soc"></b> %</label><input type="range" id="soc" min="5" max="100" value="90"></div>
-<div><label>Geschwindigkeit (km/h)</label><input type="number" id="speed" value="130" min="30" max="180" step="1"></div>
-<div><label>Eigener Verbrauch (kWh/100 km); leer = automatisch</label><input type="number" id="own" step="0.1" min="8" max="40" value="18" placeholder="z. B. 19.5"></div>
 </div>
 <div style="margin-top:12px"><button id="go">Berechnen</button><div id="status"></div></div>
 </div>
 
+<div class="card" id="res" style="display:none"><h3>Ergebnis</h3>
+<div class="kpi" id="kpi"></div><div id="note" style="margin-top:10px;font-size:14px"></div></div>
+<div class="card" id="chcard" style="display:none"><h3>Ladestationen (nur Anbieter deiner Fleetcor-Karte)</h3><div id="chlist"></div><div class="hint">Die Anbieterliste (Tesla, IONITY, Fastned, EnBW, innogy/E.ON, Allego) nennt Fleetcor für die Travelcard; eine vollständige öffentliche Liste gibt es nicht. Die Akzeptanz an der Säule vorab in der Fleetcor App prüfen. Eigene Anbieter oben ergänzen.</div></div>
+<div class="card"><h3>Karte</h3><div id="map"></div></div>
+<div class="card zoomable" id="zSoc"><canvas id="cSoc"></canvas><div class="hint">Antippen zum Vergrößern</div></div>
+<div class="card zoomable" id="zVer"><canvas id="cVer"></canvas><div class="hint">Antippen zum Vergrößern</div></div>
+<div class="card"><h3>Wetter entlang der Route</h3><div id="wmap"></div><div class="hint">Pfeile zeigen, wohin der Wind weht. Farbe: Windstärke (blau schwach bis rot ab 50 km/h). Beschriftung: Temperatur °C · Wind km/h. Blauer Kreis: Regen. Pfeil antippen für Details.</div></div>
+<div class="card" style="font-size:13px;color:var(--mut)">Näherungsmodell (Physik: Luftwiderstand, Rollwiderstand, Steigung, Rekuperation, Nebenverbraucher). Wetter: Open-Meteo, Routing: OSRM, Geocoding: Nominatim, Ladestationen: OpenStreetMap/Overpass, Karten: OpenStreetMap. Alles kostenfrei, kein Konto nötig. Staus, Tempolimits und Akku-Vorkonditionierung sind nicht berücksichtigt.</div>
+</div>
+<div id="tab_set" style="display:none">
 <div class="card"><h3>Einstellungen</h3>
-<details><summary><b>Laden unterwegs</b> <span class="sub">Ankunft, Ladegrenze, Anbieter, Ladezeit</span></summary>
+<details open><summary><b>Laden unterwegs</b> <span class="sub">Ankunft, Ladegrenze, Anbieter, Ladezeit</span></summary>
 <div class="grid" style="margin-top:8px">
 <div><label>Ankunft an Ladestopps (Wunsch): <b id="o_arr"></b> %</label><input type="range" id="arr" min="3" max="60" value="15"></div>
 <div><label>Laden bis (max.): <b id="o_chg"></b> %</label><input type="range" id="chg" min="30" max="100" value="80"></div>
@@ -83,23 +96,18 @@ details.inner{margin-top:10px;padding-left:8px;border-left:3px solid var(--row)}
 <div class="hint">Kurve: gemessene Ladeleistung je Ladestand für den ID.4 Pro (Modelljahr 2026, 77 kWh nutzbar; Quelle evkx.net), mit 5 % Ladeverlust gerechnet. Das ergibt rund 28 min für 10–80 % an einer starken Schnellladesäule. Die Leistung der Säule begrenzt die Kurve. Die echte Zeit hängt von Akkutemperatur, Vorkonditionierung und Säule ab; mit einer eigenen Messung (10–80 %) wird die Kurve auf dein Auto skaliert. Bis 11 kW wird AC-Laden mit 90 % Wirkungsgrad gerechnet.</div>
 </details>
 </details>
-<details><summary><b>Fahrzeug</b> <span class="sub">Batterie, Beladung</span></summary>
+<details open><summary><b>Fahrzeug &amp; Verbrauch</b> <span class="sub">Geschwindigkeit, Verbrauch, Batterie, Beladung</span></summary>
 <div class="grid" style="margin-top:8px">
+<div><label>Geschwindigkeit (km/h)</label><input type="number" id="speed" value="130" min="30" max="180" step="1"></div>
+<div><label>Eigener Verbrauch (kWh/100 km); leer = automatisch</label><input type="number" id="own" step="0.1" min="8" max="40" value="18" placeholder="z. B. 19.5"></div>
 <div><label>Nutzbare Batterie (kWh)</label><input type="number" id="cap" value="77" step="0.5"></div>
 <div><label>Zusatzgewicht Beladung (kg)</label><input type="number" id="load" value="100"></div>
 </div></details>
 <details><summary><b>Verbraucher</b> <span class="sub">Heizung, Licht, Infotainment</span></summary><div id="verb"></div></details>
 <details><summary><b>Umwelteinflüsse</b> <span class="sub">Wind, Regen, Temperatur, Höhe</span></summary><div id="env"></div></details>
 </div>
-
-<div class="card" id="res" style="display:none"><h3>Ergebnis</h3>
-<div class="kpi" id="kpi"></div><div id="note" style="margin-top:10px;font-size:14px"></div></div>
-<div class="card" id="chcard" style="display:none"><h3>Ladestationen (nur Anbieter deiner Fleetcor-Karte)</h3><div id="chlist"></div><div class="hint">Die Anbieterliste (Tesla, IONITY, Fastned, EnBW, innogy/E.ON, Allego) nennt Fleetcor für die Travelcard; eine vollständige öffentliche Liste gibt es nicht. Die Akzeptanz an der Säule vorab in der Fleetcor App prüfen. Eigene Anbieter oben ergänzen.</div></div>
-<div class="card"><h3>Karte</h3><div id="map"></div></div>
-<div class="card zoomable" id="zSoc"><canvas id="cSoc"></canvas><div class="hint">Antippen zum Vergrößern</div></div>
-<div class="card zoomable" id="zVer"><canvas id="cVer"></canvas><div class="hint">Antippen zum Vergrößern</div></div>
-<div class="card"><h3>Wetter entlang der Route</h3><div id="wmap"></div><div class="hint">Pfeile zeigen, wohin der Wind weht. Farbe: Windstärke (blau schwach bis rot ab 50 km/h). Beschriftung: Temperatur °C · Wind km/h. Blauer Kreis: Regen. Pfeil antippen für Details.</div></div>
-<div class="card" style="font-size:13px;color:var(--mut)">Näherungsmodell (Physik: Luftwiderstand, Rollwiderstand, Steigung, Rekuperation, Nebenverbraucher). Wetter: Open-Meteo, Routing: OSRM, Geocoding: Nominatim, Ladestationen: OpenStreetMap/Overpass, Karten: OpenStreetMap. Alles kostenfrei, kein Konto nötig. Staus, Tempolimits und Akku-Vorkonditionierung sind nicht berücksichtigt.</div>
+<div style="margin-bottom:12px"><button id="go2">Berechnen</button></div>
+</div>
 </main>
 <div id="zoom"><div class="zbox"><button id="zclose">Schließen ✕</button><div style="position:relative;height:100%"><canvas id="cZoom"></canvas></div></div></div>
 <script>
@@ -425,5 +433,8 @@ function calcLz(){
  const tm=Math.floor(min/60)>0?Math.floor(min/60)+' h '+Math.round(min%60)+' min':Math.round(min)+' min';
  o.innerHTML=`<div class="kpi"><div>Ladezeit<b>${tm}</b></div><div>Energie im Akku<b>${kwh.toFixed(1)} kWh</b></div><div>Ø Ladeleistung<b>${avg.toFixed(0)} kW</b></div><div>Fertig um (ab jetzt)<b>${fin.toLocaleString('de-DE',{hour:'2-digit',minute:'2-digit'})}</b></div></div>`+(note?`<div class="hint">${note}</div>`:'');}
 ['lz_a','lz_b','lz_p','lz_m','cap'].forEach(id=>document.getElementById(id).addEventListener('input',calcLz));calcLz();
+function showTab(t){document.getElementById('tab_route').style.display=t==='route'?'':'none';document.getElementById('tab_set').style.display=t==='set'?'':'none';document.getElementById('t_route').classList.toggle('on',t==='route');document.getElementById('t_set').classList.toggle('on',t==='set');if(t==='route')setTimeout(()=>{map.invalidateSize();wmap.invalidateSize();},100);}
+document.getElementById('t_route').onclick=()=>showTab('route');document.getElementById('t_set').onclick=()=>showTab('set');
+document.getElementById('go2').onclick=()=>{showTab('route');run();};
 document.getElementById('go').onclick=run;
 </script></body></html>
