@@ -53,6 +53,7 @@ canvas{max-height:260px}
 <div><label>Eigener Verbrauch (kWh/100 km) bei dieser Geschwindigkeit; leer = automatisch</label><input type="number" id="own" step="0.1" min="8" max="40" placeholder="z. B. 19.5"></div>
 <div><label>Start-Ladestand: <b id="o_soc"></b> %</label><input type="range" id="soc" min="5" max="100" value="90"></div>
 <div><label>Ladestopp-Adressen (optional, mehrere mit ; trennen; leer = automatisch)</label><input type="text" id="stop" placeholder="Adresse oder lat,lon"></div>
+<div><label>Akzeptierte Ladeanbieter (Fleetcor), Komma-getrennt; leer = alle Schnelllader</label><input type="text" id="prov" value="Tesla, IONITY, Fastned, EnBW, innogy, E.ON, Allego"></div>
 <div><label>Ankunft an Ladestopps (Wunsch): <b id="o_arr"></b> %</label><input type="range" id="arr" min="3" max="60" value="15"></div>
 <div><label>Laden bis (max.): <b id="o_chg"></b> %</label><input type="range" id="chg" min="30" max="100" value="80"></div>
 <div><label>Ankunft am Ziel (Wunsch): <b id="o_dst"></b> %</label><input type="range" id="dst" min="3" max="60" value="15"></div>
@@ -72,7 +73,7 @@ canvas{max-height:260px}
 <div class="card" id="res" style="display:none">
 <div class="kpi" id="kpi"></div><div id="note" style="margin-top:10px;font-size:14px"></div></div>
 <div class="card"><div id="map"></div></div>
-<div class="card" id="chcard" style="display:none"><h3>Ladestationen-Vorschläge (Schnelllader, OpenStreetMap)</h3><div id="chlist"></div></div>
+<div class="card" id="chcard" style="display:none"><h3>Ladestationen (nur Anbieter deiner Fleetcor-Karte)</h3><div id="chlist"></div><div class="hint">Die Anbieterliste (Tesla, IONITY, Fastned, EnBW, innogy/E.ON, Allego) nennt Fleetcor für die Travelcard; eine vollständige öffentliche Liste gibt es nicht. Die Akzeptanz an der Säule vorab in der Fleetcor App prüfen. Eigene Anbieter oben ergänzen.</div></div>
 <div class="card zoomable" id="zSoc"><canvas id="cSoc"></canvas><div class="hint">Antippen zum Vergrößern</div></div>
 <div class="card zoomable" id="zVer"><canvas id="cVer"></canvas><div class="hint">Antippen zum Vergrößern</div></div>
 <div class="card"><h3>Wetter entlang der Route</h3><div id="wmap"></div><div class="hint">Pfeile zeigen, wohin der Wind weht. Farbe: Windstärke (blau schwach bis rot ab 50 km/h). Beschriftung: Temperatur °C · Wind km/h. Blauer Kreis: Regen. Pfeil antippen für Details.</div></div>
@@ -114,6 +115,15 @@ const wmap=L.map('wmap').setView([51,10],6);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(wmap);
 const wlayer=L.layerGroup().addTo(wmap);
 document.querySelectorAll('input[type=range]').forEach(r=>{const o=document.getElementById('o_'+r.id);const f=()=>o.textContent=r.value;r.oninput=f;f();});
+const me={pos:null};
+function locCtl(mp){const c=L.control({position:'topleft'});c.onAdd=()=>{const d=L.DomUtil.create('div','leaflet-bar');const a=L.DomUtil.create('a','',d);a.href='#';a.title='Mein Standort';a.innerHTML='\ud83d\udccd';a.style.cssText='font-size:18px;line-height:30px;text-align:center;width:30px;height:30px;display:block;background:#fff';
+ L.DomEvent.on(a,'click',e=>{L.DomEvent.preventDefault(e);if(me.pos)mp.setView(me.pos,Math.max(mp.getZoom(),12));else alert('Standort noch nicht verf\u00fcgbar. Bitte Standortfreigabe im Browser erlauben.');});return d;};c.addTo(mp);}
+locCtl(map);locCtl(wmap);
+function showMe(pos){const ll=[pos.coords.latitude,pos.coords.longitude];me.pos=ll;
+ [map,wmap].forEach((mp,k)=>{if(!me['m'+k]){me['m'+k]=L.circleMarker(ll,{radius:8,color:'#fff',weight:3,fillColor:'#1a73e8',fillOpacity:1}).addTo(mp).bindTooltip('Dein Standort');me['a'+k]=L.circle(ll,{radius:pos.coords.accuracy,color:'#1a73e8',weight:1,fillOpacity:.1}).addTo(mp);}
+ else{me['m'+k].setLatLng(ll);me['a'+k].setLatLng(ll);me['a'+k].setRadius(pos.coords.accuracy);}});}
+if(navigator.geolocation)navigator.geolocation.watchPosition(showMe,()=>{},{enableHighAccuracy:true,maximumAge:10000,timeout:20000});
+const provEl=document.getElementById('prov');provEl.value=localStorage.getItem('prov')||provEl.value;provEl.onchange=()=>localStorage.setItem('prov',provEl.value);
 const st=t=>document.getElementById('status').textContent=t;
 const themeSel=document.getElementById('theme');
 function applyTheme(){const m=themeSel.value;const dark=m==='dark'||(m==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches);
@@ -162,13 +172,26 @@ function wx(w,tsec){
 }
 function colorFor(x){const t=Math.max(0,Math.min(1,(x-14)/(30-14)));return `hsl(${120-120*t},80%,42%)`;}
 
-async function chargers(lat,lon,rad){
- const q=`[out:json][timeout:20];(node(around:${rad},${lat},${lon})["amenity"="charging_station"]["socket:ccs"];node(around:${rad},${lat},${lon})["amenity"="charging_station"]["socket:type2_combo"];);out body 80;`;
- const r=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:'data='+encodeURIComponent(q)});
- const j=await r.json();
- return j.elements.map(e=>{const t=e.tags||{};let kw=parseFloat(String(t['socket:ccs:output']||t['socket:type2_combo:output']||t['charging_station:output']||'').replace(',','.'));if(isNaN(kw))kw=0;if(kw>1000)kw=kw/1000;
-  return {lat:e.lat,lon:e.lon,name:t.name||t.operator||t.brand||'Ladestation',kw:kw,d:hav([lat,lon],[e.lat,e.lon])};})
-  .sort((a,b)=>((b.kw>=100)-(a.kw>=100))||(a.d-b.d)).slice(0,6);
+async function stationsAlong(pts,provTxt){
+ const names=provTxt.split(',').map(t=>t.trim().replace(/["\\]/g,'')).filter(Boolean);
+ const poly=pts.map(p=>p.lat.toFixed(4)+','+p.lon.toFixed(4)).join(',');
+ const base=`nwr(around:3000,${poly})["amenity"="charging_station"]["socket:ccs"]`;
+ let body;
+ if(names.length){const re=names.join('|');body=['operator','brand','network','name'].map(k=>base+`["${k}"~"${re}",i];`).join('');}
+ else body=base+';';
+ const q=`[out:json][timeout:40];(${body});out center tags 500;`;
+ const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),45000);
+ try{
+  const r=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:'data='+encodeURIComponent(q),signal:ctl.signal});
+  const j=await r.json();const seen=new Set();const out=[];
+  for(const e of j.elements){if(seen.has(e.type+e.id))continue;seen.add(e.type+e.id);
+   const t=e.tags||{};const la=e.lat!==undefined?e.lat:(e.center?e.center.lat:null),lo=e.lon!==undefined?e.lon:(e.center?e.center.lon:null);if(la===null)continue;
+   let kw=parseFloat(String(t['socket:ccs:output']||t['socket:type2_combo:output']||t['charging_station:output']||'').replace(',','.'));if(isNaN(kw))kw=0;if(kw>1000)kw=kw/1000;
+   const op=t.operator||t.brand||t.network||'';
+   const name=t.name?((op&&!t.name.toLowerCase().includes(op.toLowerCase()))?op+' \u2013 '+t.name:t.name):(op||'Ladestation');
+   out.push({lat:la,lon:lo,name:name,kw:kw});}
+  return out;
+ }finally{clearTimeout(to);}
 }
 let zc=null;const mkers={};
 function openZoom(mk){document.getElementById('zoom').classList.add('on');if(zc)zc.destroy();const cfg=mk();cfg.options.maintainAspectRatio=false;zc=new Chart('cZoom',cfg);}
@@ -201,6 +224,14 @@ async function run(){
   pts.forEach((p,i)=>p.ele=chk('elev')?el[i]:0);
   st('Lade Wetter …');
   let W=null;try{W=await weather(pts);}catch(e){W=null;}
+
+  let stations=[],stFail=false;
+  try{st('Suche Ladestationen entlang der Route \u2026');stations=await stationsAlong(pts,provEl.value);}catch(e){stFail=true;}
+  const candMap=new Map();
+  for(const s2 of stations){let bd=1e18,bi=-1;for(let i=1;i<pts.length-1;i++){const dd=hav([pts[i].lat,pts[i].lon],[s2.lat,s2.lon]);if(dd<bd){bd=dd;bi=i;}}
+   if(bi>0&&bd<=6000){s2.off=bd;s2.idx=bi;if(!candMap.has(bi))candMap.set(bi,[]);candMap.get(bi).push(s2);}}
+  candMap.forEach(a=>a.sort((x,y)=>((y.kw>=100)-(x.kw>=100))||(x.off-y.off)));
+  const useCand=candMap.size>0;
 
   const v=val('speed')/3.6,cap=val('cap'),minsoc=val('minsoc');
   const mass=2150+val('load'),g=9.81,CdA=0.28*2.5;
@@ -244,17 +275,18 @@ async function run(){
   const reach=i=>base-(rows[i].C-rows[p].C)/cap*100;
   for(let guard=0;guard<10;guard++){
    const nf=forced.find(f=>f>p);
-   let qg=-1;for(let i=p+1;i<N-1;i++){if(reach(i)>=arrT)qg=i;}
+   let qg=-1;for(let i=p+1;i<N-1;i++){if((!useCand||candMap.has(i))&&reach(i)>=arrT)qg=i;}
    let q=-1,isForced=false;
    if(nf!==undefined){if(qg<0||nf<=qg){q=nf;isForced=true;}else q=qg;}
-   else{if(reach(N-1)>=dstT)break;q=qg;if(q<0){for(let i=p+1;i<N-1;i++){if(reach(i)>=0)q=i;}}
+   else{if(reach(N-1)>=dstT)break;q=qg;if(q<0){for(let i=p+1;i<N-1;i++){if((!useCand||candMap.has(i))&&reach(i)>=0)q=i;}}
     if(q<0){warn.push('Mit dem aktuellen Akku ist nicht einmal der n\u00e4chste Streckenabschnitt erreichbar.');break;}}
    const a2=reach(q);const need=dstT+(Cend-rows[q].C)/cap*100;
    const T=Math.min(100,chgMax,Math.max(need,a2));const kwh=Math.max(0,(T-a2)/100*cap);
-   stops.push({j:q,arrSoc:a2,T:T,kwh:kwh,mins:kwh/pw*60,forced:isForced});
+   stops.push({j:q,arrSoc:a2,T:T,kwh:kwh,mins:kwh/pw*60,forced:isForced,st:(!isForced&&useCand&&candMap.has(q))?candMap.get(q)[0]:null});
    p=q;base=T;
    if(T-a2<1&&reach(N-1)<dstT&&!forced.some(f=>f>p)){warn.push('Die Ladegrenze ist zu niedrig, um das Ziel zu erreichen. Schieber "Laden bis" erh\u00f6hen.');break;}
   }
+  if(!useCand&&stops.some(x=>!x.forced))warn.push(stFail?'Ladestationen konnten nicht geladen werden; die Stopps sind nur Streckenpunkte. Bitte Adressen selbst eintragen.':'Keine Ladestationen der gew\u00e4hlten Anbieter entlang der Route gefunden; die Stopps sind nur Streckenpunkte.');
   const totMins=stops.reduce((t,x)=>t+x.mins,0),totKwh=stops.reduce((t,x)=>t+x.kwh,0);
   const fin=[];let bs=rows[0].soc,bc=0;
   rows.forEach((r,i)=>{
@@ -269,23 +301,20 @@ async function run(){
   L.marker([pts[0].lat,pts[0].lon]).addTo(layer).bindTooltip('Start');
   L.marker([pts[pts.length-1].lat,pts[pts.length-1].lon]).addTo(layer).bindTooltip('Ziel');
   if(lowF)L.circleMarker([pts[lowF.idx].lat,pts[lowF.idx].lon],{radius:9,color:'red',fillOpacity:.8}).addTo(layer).bindTooltip(`Ladestand unter ${minsoc}% bei km ${lowF.d.toFixed(0)}`);
-  stops.forEach((x,n)=>L.circleMarker([pts[x.j].lat,pts[x.j].lon],{radius:11,color:'#0a0',fillColor:'#2c2',fillOpacity:.9}).addTo(layer).bindTooltip(`Stopp ${n+1}, km ${rows[x.j].d.toFixed(0)}: Ankunft ${x.arrSoc.toFixed(0)} %, laden auf ${x.T.toFixed(0)} %`));
+  stops.forEach((x,n)=>{const ll=x.st?[x.st.lat,x.st.lon]:[pts[x.j].lat,pts[x.j].lon];L.circleMarker(ll,{radius:11,color:'#0a0',fillColor:'#2c2',fillOpacity:.9}).addTo(layer).bindTooltip(`Stopp ${n+1}${x.st?' ('+x.st.name+')':''}, km ${rows[x.j].d.toFixed(0)}: Ankunft ${x.arrSoc.toFixed(0)} %, laden auf ${x.T.toFixed(0)} %`);});
   const chc=document.getElementById('chcard'),chl=document.getElementById('chlist');chc.style.display='none';chl.innerHTML='';
-  const autoS=stops.map((x,n)=>({s:x,n:n})).filter(x=>!x.s.forced).slice(0,4);
-  if(autoS.length){
+  const autoS=stops.map((x,n)=>({s:x,n:n})).filter(x=>!x.s.forced);
+  if(autoS.length&&useCand){
    chc.style.display='block';
-   for(const x of autoS){
-    st('Suche Ladestationen f\u00fcr Stopp '+(x.n+1)+' \u2026');
+   for(const x of autoS.slice(0,6)){
     let h='<h4 style="margin:10px 0 4px">Stopp '+(x.n+1)+' (km '+rows[x.s.j].d.toFixed(0)+')</h4>';
-    try{let cs=await chargers(pts[x.s.j].lat,pts[x.s.j].lon,8000);if(cs.length<3)cs=await chargers(pts[x.s.j].lat,pts[x.s.j].lon,20000);
-     cs=cs.slice(0,4);
-     h+=cs.length?cs.map(c2=>{L.circleMarker([c2.lat,c2.lon],{radius:6,color:'#07a',fillOpacity:.9}).addTo(layer).bindTooltip(c2.name+(c2.kw?' ('+c2.kw+' kW)':''));
-      return `<div class="row"><span class="n">${c2.name} \u00b7 ${c2.kw?c2.kw+' kW':'Leistung unbekannt'} \u00b7 ${(c2.d/1000).toFixed(1)} km Luftlinie vom Vorschlagspunkt</span><button onclick="pick(${c2.lat},${c2.lon})">\u00dcbernehmen</button></div>`;}).join(''):'Keine Schnelllader in der N\u00e4he gefunden. Bitte Adresse selbst eintragen.';
-    }catch(e){h+='Ladestationen konnten nicht geladen werden. Bitte Adresse selbst eintragen.';}
+    const alts=[];for(let i=x.s.j-4;i<=x.s.j+4;i++){if(candMap.has(i))for(const c2 of candMap.get(i))alts.push(c2);}
+    const seen=new Set();const list=[x.s.st].concat(alts).filter(c2=>c2&&!seen.has(c2)&&seen.add(c2)).slice(0,4);
+    h+=list.map(c2=>{L.circleMarker([c2.lat,c2.lon],{radius:6,color:'#07a',fillOpacity:.9}).addTo(layer).bindTooltip(c2.name+(c2.kw?' ('+c2.kw+' kW)':''));
+     return `<div class="row"><span class="n">${c2.name} \u00b7 ${c2.kw?c2.kw+' kW':'Leistung unbekannt'} \u00b7 km ${rows[c2.idx].d.toFixed(0)} \u00b7 ${(c2.off/1000).toFixed(1)} km abseits der Route</span><button onclick="pick(${c2.lat},${c2.lon})">\u00dcbernehmen</button></div>`;}).join('');
     chl.innerHTML+=h;
-    await new Promise(r=>setTimeout(r,600));
    }
-  }
+  }else if(autoS.length){chc.style.display='block';chl.textContent='Keine passenden Ladestationen gefunden. Bitte Adresse selbst eintragen.';}
   map.fitBounds(L.polyline(coords).getBounds());
 
   const dur=(time-t0)/3600+totMins/60;
@@ -299,7 +328,7 @@ async function run(){
 
   let msg=[];
   if(!stops.length)msg.push('Kein Ladestopp n\u00f6tig: Ankunft mit '+socEnd.toFixed(0)+' %.');
-  stops.forEach((x,n)=>msg.push(`<b>Stopp ${n+1}</b> (km ${rows[x.j].d.toFixed(0)}, ${x.forced?'deine Adresse':'Vorschlag'}): Ankunft ${x.arrSoc.toFixed(0)} % \u2192 laden auf ${x.T.toFixed(0)} % (${x.kwh.toFixed(0)} kWh, ca. ${Math.round(x.mins)} min)`));
+  stops.forEach((x,n)=>msg.push(`<b>Stopp ${n+1}</b> (km ${rows[x.j].d.toFixed(0)}, ${x.forced?'deine Adresse':'Vorschlag'}${x.st?': '+x.st.name+(x.st.kw?', '+x.st.kw+' kW':''):''}): Ankunft ${x.arrSoc.toFixed(0)} % \u2192 laden auf ${x.T.toFixed(0)} % (${x.kwh.toFixed(0)} kWh, ca. ${Math.round(x.mins)} min)`));
   stops.forEach((x,n)=>{if(x.arrSoc<minsoc)msg.push(`Achtung: Bei Stopp ${n+1} kommst du nur mit ${x.arrSoc.toFixed(0)} % an (unter ${minsoc} %).`);});
   warn.forEach(w2=>msg.push(w2));
   if(socEnd<dstT-0.5)msg.push('Am Ziel bleiben nur '+socEnd.toFixed(0)+' % (Wunsch '+dstT+' %). Ladegrenze erh\u00f6hen oder den Ankunftswert an Stopps senken.');
