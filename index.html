@@ -51,8 +51,8 @@ details summary{cursor:pointer;font-size:14px;padding:4px 0}
 <div><label>Start (Ort oder lat,lon)</label><input type="text" id="start" value="Leipzig"></div>
 <div><label>Ziel</label><input type="text" id="ziel" value="München"></div>
 <div><label>Abfahrt</label><input type="datetime-local" id="zeit"></div>
-<div><label>Geschwindigkeit (km/h) – eigene Eingabe</label><input type="number" id="speed" value="120" min="30" max="180" step="1"></div>
-<div><label>Eigener Verbrauch (kWh/100 km) bei dieser Geschwindigkeit; leer = automatisch</label><input type="number" id="own" step="0.1" min="8" max="40" placeholder="z. B. 19.5"></div>
+<div><label>Geschwindigkeit (km/h) – eigene Eingabe</label><input type="number" id="speed" value="130" min="30" max="180" step="1"></div>
+<div><label>Eigener Verbrauch (kWh/100 km) bei dieser Geschwindigkeit; leer = automatisch</label><input type="number" id="own" step="0.1" min="8" max="40" value="18" placeholder="z. B. 19.5"></div>
 <div><label>Start-Ladestand: <b id="o_soc"></b> %</label><input type="range" id="soc" min="5" max="100" value="90"></div>
 <div><label>Ladestopp-Adressen (optional, mehrere mit ; trennen; leer = automatisch)</label><input type="text" id="stop" placeholder="Adresse oder lat,lon"></div>
 <div style="grid-column:1/-1"><details><summary>Akzeptierte Ladeanbieter (Fleetcor) <span id="provsum"></span></summary><div id="provlist"></div><label>Weitere Anbieter (Komma-getrennt)</label><input type="text" id="prov" value=""><div class="hint">Nichts angewählt = alle Schnelllader.</div></details></div>
